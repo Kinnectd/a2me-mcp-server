@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/auth-context.js';
 import { A2MeApiClient } from '../client/a2me-api-client.js';
 import { config } from '../config.js';
-import { getMessageContext } from '../resolver/family-context-resolver.js';
+import { getMessageContext, resolvePersonReference } from '../resolver/family-context-resolver.js';
 
 export const getMessageContextForPersonSchema = z.object({
   personReference: z.string().min(1),
@@ -18,6 +18,30 @@ export async function getMessageContextForPerson(
   // Compose over the caller's real family with their non-sensitive context (mock when
   // A2ME_USE_MOCK is on).
   const family = await client.getFamilyMembersDetailed(auth.userId);
+
+  // More than one person fits (e.g. "grandma" with two grandparents and no gender on record):
+  // ask, rather than silently writing to the wrong person.
+  const resolved = resolvePersonReference(auth.userId, input.personReference, family);
+  if (resolved.ambiguous) {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify({
+            needsClarification: true,
+            message:
+              resolved.suggestion ??
+              `More than one family member matches "${input.personReference}". Which one?`,
+            candidates: resolved.matches.map((m) => ({
+              displayName: m.displayName,
+              relationshipLabel: m.relationshipLabel,
+            })),
+          }),
+        },
+      ],
+    };
+  }
+
   const context = getMessageContext(
     auth.userId,
     input.personReference,
