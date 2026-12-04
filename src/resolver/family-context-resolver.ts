@@ -121,6 +121,23 @@ function kinWord(base: string): KinWord | undefined {
   return Object.hasOwn(KINSHIP_WORDS, base) ? KINSHIP_WORDS[base] : undefined;
 }
 
+/**
+ * The neutral kinship for a single word ("mom" → "parent", "sister" → "sibling", "cousin" →
+ * "cousin"), used to build compound labels such as "parent-in-law" or "step-parent".
+ */
+export function neutralKinship(word: string): string {
+  const w = word.toLowerCase().trim();
+  if (Object.hasOwn(GENDERED_TO_NEUTRAL, w)) return GENDERED_TO_NEUTRAL[w];
+  return kinWord(w)?.neutral[0] ?? w;
+}
+
+/** The gendered kinship a word asks for ("mom" → "mother"), or undefined for neutral words. */
+export function genderedKinship(word: string): string | undefined {
+  const w = word.toLowerCase().trim();
+  if (Object.hasOwn(GENDERED_TO_NEUTRAL, w)) return w;
+  return kinWord(w)?.gendered;
+}
+
 /** True when the query is an everyday kinship word ("grandma", "my great grandpa"). */
 export function isKinshipWord(query: string): boolean {
   return kinWord(splitGreats(normalizeQuery(query)).base) !== undefined;
