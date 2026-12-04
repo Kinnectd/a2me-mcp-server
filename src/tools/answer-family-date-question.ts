@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import type { FamilyMemberDetail } from '../types/index.js';
 import {
   genderedKinship,
+  isKinshipWord,
   kinshipScore,
   neutralKinship,
 } from '../resolver/family-context-resolver.js';
@@ -35,7 +36,12 @@ const norm = (label: string | null | undefined) =>
  * an everyday kinship word ("mom", "grandparents"). Plurals ask about everyone who fits; when
  * gender is on record, the people it agrees with are preferred.
  */
-type Reference = { kind: 'name' | 'relation'; ids: string[] };
+/** One resolved reference. `unmatched` marks a relationship we recognized ("step-mom") that
+ * fits nobody in the family, so it narrows to no one rather than to everyone. */
+type Reference = { kind: 'name' | 'relation'; ids: string[]; unmatched?: boolean };
+
+/** A word of the question, and whether a list or possessive boundary follows it ("José's,"). */
+export type QuestionToken = { word: string; boundaryAfter: boolean };
 
 /** Singular spellings of a plural reference: "cousins" → "cousin", "brothers-in-law" →
  * "brother-in-law", "step-moms" → "step-mom". */
@@ -96,8 +102,10 @@ function resolveReference(token: string, members: FamilyMemberDetail[]): Referen
   );
   if (byLabel.length > 0) return { kind: 'relation', ids: byLabel.map((m) => m.personId) };
 
+  let recognized = false;
   for (const f of forms) {
     const compound = resolveCompound(f, members);
+    if (compound !== null || isKinshipWord(f)) recognized = true;
     if (compound !== null) {
       // Never fall back to the bare word: "step-mom" is not "mom".
       if (compound.length > 0) return { kind: 'relation', ids: compound };
@@ -111,7 +119,7 @@ function resolveReference(token: string, members: FamilyMemberDetail[]): Referen
       ids: kin.filter((m) => kinshipScore(m, f) === top).map((m) => m.personId),
     };
   }
-  return { kind: 'relation', ids: [] };
+  return { kind: 'relation', ids: [], unmatched: recognized };
 }
 
 /**
@@ -120,25 +128,51 @@ function resolveReference(token: string, members: FamilyMemberDetail[]): Referen
  * is one reference: the people both words fit.
  */
 export function resolveQuestionPeople(
-  tokens: string[],
+  tokens: QuestionToken[],
   members: FamilyMemberDetail[],
-): Set<string> {
-  const refs = tokens.map((t) => resolveReference(t, members));
-  const found = new Set<string>();
+): { ids: Set<string>; unmatched: string[] } {
+  const refs = tokens.map((t) => resolveReference(t.word, members));
+  const ids = new Set<string>();
+  const unmatched: string[] = [];
   for (let i = 0; i < refs.length; i++) {
     const ref = refs[i];
     const next = refs[i + 1];
-    if (ref.kind === 'relation' && ref.ids.length > 0 && next?.kind === 'name') {
+    // Only an adjacent relationship + name with no list or possessive boundary between them
+    // ("my cousin José's") is one phrase; "my cousins', José's" are separate references.
+    if (
+      ref.kind === 'relation' &&
+      ref.ids.length > 0 &&
+      !tokens[i].boundaryAfter &&
+      next?.kind === 'name'
+    ) {
       const both = next.ids.filter((id) => ref.ids.includes(id));
       if (both.length > 0) {
-        both.forEach((id) => found.add(id));
+        both.forEach((id) => ids.add(id));
         i++; // the name is consumed by this phrase
         continue;
       }
     }
-    ref.ids.forEach((id) => found.add(id));
+    if (ref.unmatched) unmatched.push(tokens[i].word);
+    ref.ids.forEach((id) => ids.add(id));
   }
-  return found;
+  return { ids, unmatched };
+}
+
+/** Splits a question into words (Unicode-aware; multi-word relationships kept whole), noting
+ * where a possessive or list separator ends a reference. */
+export function tokenizeQuestion(question: string): QuestionToken[] {
+  const text = normalizeCompoundRelationships(question.toLowerCase());
+  const out: QuestionToken[] = [];
+  for (const m of text.matchAll(/[\p{L}\p{M}]+(?:[-'’/][\p{L}\p{M}]+)*/gu)) {
+    const raw = m[0];
+    const rest = text.slice((m.index ?? 0) + raw.length);
+    const possessive = /['’]s$/u.test(raw) || /^['’]/u.test(rest);
+    out.push({
+      word: raw.replace(/['’]s?$/u, ''),
+      boundaryAfter: possessive || /^\s*[,;]/u.test(rest),
+    });
+  }
+  return out;
 }
 
 export const answerFamilyDateQuestionSchema = z.object({
@@ -153,16 +187,13 @@ export async function answerFamilyDateQuestion(
   const allDates = await client.getUpcomingDates(auth.userId, 365);
 
   const question = input.question.toLowerCase();
-  // Unicode-aware tokens ("José's" stays one name); multi-word relationships become one token.
-  const tokens = (
-    normalizeCompoundRelationships(question).match(/[\p{L}\p{M}]+(?:[-'’/][\p{L}\p{M}]+)*/gu) ?? []
-  ).map((w) => w.replace(/['’]s?$/u, ''));
-
   // Every reference in the question is resolved on its own and the results are combined, so
   // "my cousin's and mom's birthdays" covers both. Whole words only: "Al" never matches "all".
+  // A recognized relationship that fits nobody ("step mom" with no step-parent) narrows to no
+  // one, never to the whole family.
   const members = await client.getFamilyMembersDetailed(auth.userId);
-  const found = resolveQuestionPeople(tokens, members);
-  const personIds: Set<string> | null = found.size > 0 ? found : null;
+  const { ids: found, unmatched } = resolveQuestionPeople(tokenizeQuestion(question), members);
+  const personIds: Set<string> | null = found.size > 0 || unmatched.length > 0 ? found : null;
 
   let relevantDates = personIds
     ? allDates.filter((d) => d.relatedPersonIds.some((id) => personIds!.has(id)))
@@ -212,6 +243,9 @@ export async function answerFamilyDateQuestion(
             matchedDates: relevantDates,
             totalMatches: relevantDates.length,
             ...(window ? { window } : {}),
+            ...(unmatched.length > 0
+              ? { noFamilyMemberFor: unmatched.map((w) => w.replace(/-/g, ' ')) }
+              : {}),
             note: 'Dates shown as month-day only. Full birth years are not shared for privacy.',
           },
           null,
