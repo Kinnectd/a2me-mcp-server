@@ -3,7 +3,11 @@ import { requireAuth } from '../auth/auth-context.js';
 import { A2MeApiClient } from '../client/a2me-api-client.js';
 import { config } from '../config.js';
 import type { FamilyMemberDetail } from '../types/index.js';
-import { kinshipScore, neutralKinship } from '../resolver/family-context-resolver.js';
+import {
+  genderedKinship,
+  kinshipScore,
+  neutralKinship,
+} from '../resolver/family-context-resolver.js';
 
 /**
  * Joins multi-word relationships into one hyphenated token before splitting, so "brother in
@@ -31,37 +35,110 @@ const norm = (label: string | null | undefined) =>
  * an everyday kinship word ("mom", "grandparents"). Plurals ask about everyone who fits; when
  * gender is on record, the people it agrees with are preferred.
  */
-function resolveReference(token: string, members: FamilyMemberDetail[]): string[] {
-  const forms = token.endsWith('s') && token.length > 3 ? [token, token.slice(0, -1)] : [token];
+type Reference = { kind: 'name' | 'relation'; ids: string[] };
 
+/** Singular spellings of a plural reference: "cousins" → "cousin", "brothers-in-law" →
+ * "brother-in-law", "step-moms" → "step-mom". */
+function referenceForms(token: string): string[] {
+  const forms = [token];
+  const inLaw = /^(.+?)s-in-law$/u.exec(token);
+  if (inLaw) forms.push(`${inLaw[1]}-in-law`);
+  else if (token.length > 3 && token.endsWith('s')) forms.push(token.slice(0, -1));
+  return forms;
+}
+
+/**
+ * A step/in-law compound ("step-mom", "mother-in-law") against the api's labels. The neutral
+ * label ("step-parent", "parent-in-law") is a candidate; a recorded gendered label that agrees
+ * ("step-mother") is preferred, and one that disagrees ("step-father") is excluded.
+ */
+function resolveCompound(form: string, members: FamilyMemberDetail[]): string[] | null {
+  const m = /^step-(.+)$/u.exec(form) ?? /^(.+)-in-law$/u.exec(form);
+  if (!m) return null;
+  const step = form.startsWith('step-');
+  const neutral = neutralKinship(m[1]);
+  const gendered = genderedKinship(m[1]);
+  const shape = (w: string) => (step ? [`step-${w}`, `step${w}`] : [`${w}-in-law`]);
+  const neutralLabels = shape(neutral);
+  const wanted = gendered ? shape(gendered) : [];
+
+  const scored = members
+    .map((mem) => {
+      const label = norm(mem.relationshipLabel);
+      const g = norm(mem.genderedLabel) || label;
+      if (wanted.includes(g) || wanted.includes(label)) return { mem, score: 0.9 };
+      if (!neutralLabels.includes(label)) return { mem, score: 0 };
+      if (!gendered || g === label) return { mem, score: gendered ? 0.75 : 0.9 };
+      return { mem, score: 0 }; // gender on record and it disagrees
+    })
+    .filter((x) => x.score > 0);
+  if (scored.length === 0) return [];
+  const top = Math.max(...scored.map((x) => x.score));
+  return scored.filter((x) => x.score === top).map((x) => x.mem.personId);
+}
+
+/**
+ * The family members one reference names: a first name, a literal or gendered relationship label
+ * ("cousin", "brother-in-law"), a step/in-law compound, or an everyday kinship word ("mom",
+ * "grandparents"). Plurals ask about everyone who fits; when gender is on record, the people it
+ * agrees with are preferred.
+ */
+function resolveReference(token: string, members: FamilyMemberDetail[]): Reference {
   const byName = members.filter((m) => {
     const first = m.displayName.split(' ')[0]?.toLowerCase();
     return !!first && first.length > 1 && first === token;
   });
+  if (byName.length > 0) return { kind: 'name', ids: byName.map((m) => m.personId) };
+
+  const forms = referenceForms(token);
   const byLabel = members.filter(
     (m) => forms.includes(norm(m.genderedLabel)) || forms.includes(norm(m.relationshipLabel)),
   );
-  if (byName.length > 0 || byLabel.length > 0) {
-    return [...byName, ...byLabel].map((m) => m.personId);
-  }
+  if (byLabel.length > 0) return { kind: 'relation', ids: byLabel.map((m) => m.personId) };
 
   for (const f of forms) {
-    const compound = /^step-(.+)$/u.exec(f) ?? /^(.+)-in-law$/u.exec(f);
-    if (compound) {
-      // "brothers-in-law" asks about every brother-in-law: singularize the base word.
-      const base = compound[1];
-      const n = neutralKinship(base.length > 3 && base.endsWith('s') ? base.slice(0, -1) : base);
-      const labels = f.startsWith('step-') ? [`step-${n}`, `step${n}`] : [`${n}-in-law`];
-      const hits = members.filter((m) => labels.includes(norm(m.relationshipLabel)));
-      if (hits.length > 0) return hits.map((m) => m.personId);
-      continue; // never fall back to the bare word: "step-mom" is not "mom"
+    const compound = resolveCompound(f, members);
+    if (compound !== null) {
+      // Never fall back to the bare word: "step-mom" is not "mom".
+      if (compound.length > 0) return { kind: 'relation', ids: compound };
+      continue;
     }
     const kin = members.filter((m) => kinshipScore(m, f) > 0);
     if (kin.length === 0) continue;
     const top = Math.max(...kin.map((m) => kinshipScore(m, f)));
-    return kin.filter((m) => kinshipScore(m, f) === top).map((m) => m.personId);
+    return {
+      kind: 'relation',
+      ids: kin.filter((m) => kinshipScore(m, f) === top).map((m) => m.personId),
+    };
   }
-  return [];
+  return { kind: 'relation', ids: [] };
+}
+
+/**
+ * Resolves every reference in the question and combines them ("my cousin's and mom's
+ * birthdays"). A relationship directly qualified by a name ("my cousin José", "grandma Ruth")
+ * is one reference: the people both words fit.
+ */
+export function resolveQuestionPeople(
+  tokens: string[],
+  members: FamilyMemberDetail[],
+): Set<string> {
+  const refs = tokens.map((t) => resolveReference(t, members));
+  const found = new Set<string>();
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i];
+    const next = refs[i + 1];
+    if (ref.kind === 'relation' && ref.ids.length > 0 && next?.kind === 'name') {
+      const both = next.ids.filter((id) => ref.ids.includes(id));
+      if (both.length > 0) {
+        both.forEach((id) => found.add(id));
+        i++; // the name is consumed by this phrase
+        continue;
+      }
+    }
+    ref.ids.forEach((id) => found.add(id));
+  }
+  return found;
 }
 
 export const answerFamilyDateQuestionSchema = z.object({
@@ -84,10 +161,7 @@ export async function answerFamilyDateQuestion(
   // Every reference in the question is resolved on its own and the results are combined, so
   // "my cousin's and mom's birthdays" covers both. Whole words only: "Al" never matches "all".
   const members = await client.getFamilyMembersDetailed(auth.userId);
-  const found = new Set<string>();
-  for (const token of new Set(tokens)) {
-    for (const id of resolveReference(token, members)) found.add(id);
-  }
+  const found = resolveQuestionPeople(tokens, members);
   const personIds: Set<string> | null = found.size > 0 ? found : null;
 
   let relevantDates = personIds
