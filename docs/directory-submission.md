@@ -1,168 +1,264 @@
-# Directory submission — Claude Connectors & ChatGPT App Directory
+# Directory submission: ChatGPT App Directory and Claude Connectors Directory
 
-Goal: list `a2me-mcp-server` as an **official app/connector** in both Claude and
-ChatGPT. The production server is live at `https://mcp.a2me.app/mcp` (Streamable
-HTTP + Scalekit OAuth, `family:read`) and published to the official MCP registry
-as `io.github.Kinnectd/a2me-mcp-server`. What remains is the per-platform
-directory submission plus the readiness items below.
+Goal: list `a2me-mcp-server` as an official app in ChatGPT and an official connector in Claude.
+Production is live at `https://mcp.a2me.app/mcp` (Streamable HTTP, Scalekit OAuth, read-only,
+16 tools, 4 ChatGPT widgets, 5 prompts) and is published to the MCP registry as
+`io.github.Kinnectd/a2me-mcp-server`.
 
-Status legend: ✅ done · ⏳ in progress / draft ready · 🔴 needs Byron (account or asset).
+Last full re-check: **2026-12-04** (all 16 tools exercised against today's api; requirements of
+both directories re-read from their current docs).
+
+Status legend: ✅ done · ⏳ in progress · 🔴 founder step.
+
+Credentials rule: the reviewer account's sign-in address, password and verification code are
+**never** written in this repo or in GitHub issues. They go only into the directories' private
+review fields (or, for Claude, a reply to the reviewer's email).
 
 ---
 
-## Shared readiness (applies to both)
+## 1. Why the earlier ChatGPT review could not succeed
 
-| Item                                                       | Status | Notes                                                                                                         |
-| ---------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
-| Remote server over HTTPS, Streamable HTTP                  | ✅     | `https://mcp.a2me.app/mcp`                                                                                    |
-| OAuth 2.0 connect flow                                     | ✅     | Scalekit prod env, issuer `…scalekit.com/resources/res_133137420655641351`                                    |
-| All tools carry `title` + `readOnlyHint` + `openWorldHint` | ✅     | Added this pass; verified via `tools/list`. Missing annotations are the #1 rejection cause on both platforms. |
-| Read-only, privacy-redacted tools                          | ✅     | No email/phone/address; birthdays month–day only; family-scoped                                               |
-| Graceful error handling (clear messaging)                  | ✅     | Tool failures return a friendly `isError` message, never a raw exception (both directories require this).     |
-| Prompts (starting points)                                  | ✅     | 5 MCP prompts (birthday card, family message, catch-up, upcoming dates, about-person) → surface as commands.  |
-| Privacy policy (hosted)                                    | ✅     | <https://a2me.app/privacy> · summarized in README                                                             |
-| Support / contact channel                                  | ⏳     | Using `privacy@a2me.app` + SECURITY.md. Confirm a monitored support address/URL.                              |
-| Tool result ≤ 25k tokens, handler ≤ 5 min (Claude limits)  | ✅     | Responses are small JSON; no long-running handlers                                                            |
-| Published to MCP registry                                  | ✅     | See `reference-mcp-registry-publish`                                                                          |
-| Public docs URL shows ≥3 example prompts (Claude req.)     | ✅     | a2me-web-app#691 shipped — <https://a2me.app/features/ai-integration> serves a live 6-prompt "Things to try" section. |
+1. **Sign-in sent a code to an inbox the reviewer can't open.** The OAuth front door is
+   Scalekit's hosted login page (Google, Passkey, or email + **Continue**). Firebase and A2Me are
+   not involved in that step. The email path is Scalekit's passwordless **Magic Link & OTP**
+   method: it emails a magic link or code to the address typed. For the reviewer account that is a
+   Kinnectd staff inbox. OpenAI's rule: the demo account "should work without MFA, email or SMS
+   codes, magic links", and "2FA through an inaccessible account" is rejected.
+2. **The grandmother test case failed in live mode.** kinnectd-api now labels relatives with
+   neutral kinship (`parent`, `grandparent`, `sibling`) and gives a gendered word only when gender
+   is on record. The server's aliases were keyed on gendered labels, so "my grandmother", "mom",
+   "my sister" matched nobody. Fixed in #82 (dev); needs promotion to prod.
+3. **The demo data went stale.** The September birthday and the October reunion are in the past,
+   and "this week" posts are three months old.
 
-### Listing copy (draft — reuse across both directories)
+## 2. The sign-in fix (founder, Scalekit dashboard, prod environment)
 
-- **Name:** A2Me — Family Context
-- **Short description (≤ ~30 chars for ChatGPT icon-name):** `A2Me`
-- **One-liner:** Read-only family context from A2Me — birthdays, relationships,
-  and memories to help you write cards and messages.
-- **Long description:** A2Me is a family-first, privacy-first social platform.
-  This connector lets your assistant answer questions about _your own_ family —
-  "when is mom's birthday?", "who is Sarah to me?", "what's new with grandpa?" —
-  and help you write birthday cards and thoughtful messages. It is strictly
-  read-only and privacy-redacted: never any email, phone, address, or birth
-  year, and everything is scoped to your family only.
-- **Example prompts / use cases:**
-  1. "When are the next family birthdays?"
-  2. "Help me write a warm birthday card for my grandmother."
-  3. "Who is Sarah to me, and what's she been up to lately?"
-  4. "Draft a thank-you message to my uncle."
-- **Category:** Lifestyle / Social / Productivity
-- **Website:** <https://a2me.app/features/ai-integration>
+Scalekit has no email + password method, so "password only" is not available on Scalekit's hosted
+page. (It would need the "Bring Your Own Auth" login page described in
+kinnectd-strategy `docs/mcp/byo-login-design.md`, about 8 to 10 days of work, not built.)
 
-### Data-handling answers (for the portals' data steps)
+Narrowest option available today: **Scalekit Test Users**, a per-address allowlist built for
+exactly this case (Scalekit doc "Publish your MCP connector to Claude & ChatGPT"). Only the listed
+addresses skip the email: Scalekit suppresses the email and accepts one static 6-digit code.
+Everyone else signs in exactly as before. There is **no** environment-wide switch that removes the
+code for everyone, short of BYO auth.
 
-- Data accessed: read-only family-context (names, relationship labels,
-  month–day dates, activity summaries), scoped to the authenticated user's family.
-- Not accessed/returned: email, phone, physical address, birth year, financial/health.
-- Retention: no family data at rest; append-only _access_ audit log only
-  (timestamp, tool, calling assistant, scopes) surfaced to users under
-  Settings → Connected apps.
+Constraint: an allowlisted address must contain `+sktest` before the `@`. The api maps the signed-in
+email to an A2Me user by exact match, so that `+sktest` address must be the sign-in email of an
+A2Me account in the reviewer family (see step 3 below).
+
+### Turn it on (Kinnectd **Prod** environment; repeat on Dev to rehearse)
+
+1. Scalekit dashboard → environment switcher → **Kinnectd Prod**.
+2. **Auth methods → Magic link & OTP**: confirm it is enabled and that delivery is
+   **Verification Code** or **Magic Link + Verification Code**. ("Magic Link" alone does not work
+   with Test Users.) If it is Magic Link only, switch it to **Magic Link + Verification Code**:
+   members still get their link, plus a code.
+3. **Environment settings → Test users**: turn on **Enable test users**.
+4. Add one address: the reviewer account's address with `+sktest` added before the `@`.
+5. **Static confirmation code**: replace the default `424242` with a random 6-digit code. Click
+   **Save**, then reload the page to confirm it stuck. A warning banner appears while this is on.
+6. Pre-create the Scalekit user for that address with no invitation email (**Users** or
+   **Organizations → [org] → Users → Create user**), so the reviewer lands on "enter code" and not
+   on sign-up.
+7. Verify: in a fresh Chrome profile, connect `https://mcp.a2me.app/mcp` in ChatGPT or Claude,
+   type the `+sktest` address, enter the static code. **Auth logs** should show "Verification email
+   suppressed (test user)" and "OTP verification successful (test user)".
+
+### Turn it off after approval
+
+- Both directories keep re-testing listed apps, and OpenAI removes apps whose demo account stops
+  working. Recommended: **leave the one address allowlisted while listed**, and rotate the static
+  code if it is ever shared beyond the review forms.
+- To turn it off: **Environment settings → Test users** → turn off **Enable test users** →
+  **Save** → reload. Turn it back on (same page; the address list is kept, re-check the code) before
+  any re-review or version update.
+
+## 3. Reviewer account and demo data (prod, created in the product, never seeded)
+
+Rules: prod is never script-seeded; only the reviewer family's own accounts create data, through
+the normal app; nothing is sent to anyone outside the reviewer family; fictional, store-safe
+content. The exact click-list (with the persona names) is kept outside GitHub.
+
+The `+sktest` sign-in address needs an A2Me account (founder decision):
+
+- **Option A (recommended):** sign up a new reviewer-family member in the A2Me app with the
+  `+sktest` address (its verification email reaches the same staff inbox), and join them to the
+  reviewer family as the existing reviewer's sibling. The existing reviewer account and its App
+  Store / Play credentials stay untouched. The family's posts, trip and events must include this
+  member.
+- Option B: change the existing reviewer account's sign-in email to the `+sktest` address and update
+  the App Store and Play review credentials to match.
+- Option C: an api-side alias (admin-managed, audited) mapping the `+sktest` address to the reviewer
+  account. Needs a kinnectd-api change and release; not built.
+
+What the test cases need (refresh within 3 days before submitting, and weekly while in review):
+
+| Need                                                                                                                                                 | Why        | Tool                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
+| A family birthday 7 to 25 days after submission                                                                                                      | test 1     | `get_upcoming_family_dates`                        |
+| 2 or 3 family events in the next 30 days, one within 14 days                                                                                         | tests 1, 3 | `get_upcoming_family_dates`, `whats_new`           |
+| 2 or 3 family posts dated this week (family audience, visible to the reviewer)                                                                       | test 3     | `whats_new`, `get_recent_family_activity`          |
+| Grandparent profile: interests + short bio filled in; gender on record (fictional persona)                                                           | test 2     | `get_message_context_for_person`                   |
+| An upcoming trip (ending after review is likely done), with destination, the reviewer invited, one travel detail, 2 itinerary items made into events | test 4     | `get_trip_overview`                                |
+| Lake posts by the reviewer's parent within the last 2 years (exist since Aug 2026); parent's gender on record                                        | test 5     | `search_family_memories`                           |
+| A wish list for the grandparent, shared with family                                                                                                  | showcase   | `get_person_wishlist`                              |
+| 2 or 3 story answers about the grandparent                                                                                                           | showcase   | `get_life_story`, `get_unanswered_story_questions` |
+
+## 4. Test cases (ChatGPT needs exactly 5 positive + 3 negative)
+
+Kept in `chatgpt-app-submission.json` (upload it in the dashboard). Positive:
+
+1. "What birthdays and family events are coming up in the next 30 days?" → `get_upcoming_family_dates`
+   (Upcoming family dates widget).
+2. "Help me write a warm thank-you message to my grandmother based on what she likes." →
+   `get_message_context_for_person`.
+3. "Catch me up on what happened in my family this week and what's coming next." → `whats_new`.
+4. "Show me the overview for our upcoming family trip, including who's coming and the itinerary." →
+   `get_trip_overview`.
+5. "Find family memories about the lake from my mom within the last two years." →
+   `search_family_memories`.
+
+Negative (no tool should run): send a text to grandma; today's tech news; change a sister's
+birthday (read-only).
+
+### Showcase / starter prompts (≤128 characters each; ChatGPT takes up to 3)
+
+1. "When are the next birthdays in my family?"
+2. "Help me write a birthday card for my grandmother using what she loves."
+3. "Catch me up on my family this week."
+
+More for the Claude listing and docs page: "What's on my grandmother's wish list?", "Tell me my
+grandmother's life story.", "Who's coming on our family trip, and when do they arrive?", "What
+story questions haven't been answered about me yet?"
+
+## 5. Demo video script (about 2 minutes, record after the data refresh)
+
+Record in a fresh Chrome profile (no old Scalekit cookie), screen only, voice-over optional.
+Upload unlisted to the A2Me YouTube channel and check it plays signed out.
+
+**Never show the reviewer address or the static code on screen.** Unlike an emailed code, the
+static code keeps working while the address is allowlisted, and anyone with the link can watch.
+Blur or cut the typing at 0:10 (or pause the recording while typing), then check the final video
+frame by frame before uploading.
+
+| Time | On screen                                                        | Say                                                                                                       |
+| ---- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 0:00 | ChatGPT → Apps → A2Me → **Connect**                              | "A2Me keeps a family's story together. This app lets ChatGPT read your family on A2Me, read-only."        |
+| 0:10 | Scalekit sign-in (address and code blurred or cut), then consent | "Sign in once with your A2Me account. The app can only read; it cannot post, message or change anything." |
+| 0:25 | Prompt 1; the Upcoming family dates widget renders               | "Upcoming birthdays and family events, with month and day only, never birth years."                       |
+| 0:45 | Prompt 2; ChatGPT drafts the message                             | "It knows who 'my grandmother' is and what she enjoys, so the message is personal."                       |
+| 1:05 | Prompt 3; the activity summary                                   | "A quick catch-up on this week's family posts and what's coming next."                                    |
+| 1:25 | Prompt 4; trip overview                                          | "Trips show who's coming and the itinerary."                                                              |
+| 1:40 | Prompt 5; memory search results                                  | "And family memories are searchable."                                                                     |
+| 1:55 | A2Me Settings → Connected apps (web)                             | "Members see every assistant connected to their account in Settings."                                     |
+
+## 6. Screenshot shot-list
+
+All from the reviewer account against prod, after the data refresh. PNG, at least 1000 px wide,
+cropped to the app's response (no prompt in the image), light theme.
+
+**ChatGPT** (widgets):
+
+1. Upcoming family dates widget (prompt 1).
+2. Your family roster widget ("Who is in my family?").
+3. Family member profile card ("Tell me about my grandmother").
+4. Recent family activity feed ("What's been happening in my family?").
+5. A drafted birthday card using the grandparent's interests (text answer, prompt 2).
+
+**Claude**: our widgets are ChatGPT Apps SDK widgets, so the Claude listing is a data-only
+connector and carousel screenshots are not required. Optional set for the website and social posts:
+upcoming dates answer, drafted message, trip overview.
+
+## 7. Release notes (for this version)
+
+> A2Me for ChatGPT lets you ask about your own family on A2Me: upcoming birthdays and events, who
+> someone is to you, what's new this week, trip plans, life stories, wish lists and family
+> memories, and get help writing cards and messages. It is read-only and privacy-redacted: it never
+> returns email addresses, phone numbers, street addresses or birth years, and only covers your own
+> family. This version understands everyday words like "mom", "grandma" and "my sister", asks which
+> person you mean when more than one fits, and answers "this week" and "next month" date questions
+> precisely.
+
+## 8. Founder's remaining steps, in order
+
+### Shared (do first)
+
+1. 🔴 Approve promoting dev → main (includes #82), then release prod via `create-tag.yml`
+   (environment `prod`). Check `https://mcp.a2me.app/mcp` still answers `GET` 405 and `POST` 401.
+2. 🔴 Scalekit Prod: Test Users on, one `+sktest` address, random static code, pre-created user
+   (section 2).
+3. 🔴 Pick Option A, B or C for the `+sktest` A2Me account (section 3) and create it.
+4. 🔴 Refresh the demo data (section 3 table; the click-list is in the handoff, not GitHub).
+5. 🔴 Fresh Chrome profile: connect prod in ChatGPT and in Claude as the reviewer, run all 5 test
+   prompts and the 3 starters, and check the 4 widgets render (not black boxes).
+
+### ChatGPT App Directory
+
+1. 🔴 platform.openai.com/plugins → A2Me → **Review status**, and the review email for the
+   2026-08-28 submission. If a review is still active, cancel it (only one review per app) or reply
+   to the rejection email.
+2. 🔴 **MCPs** → the A2Me server → **Rescan** (picks up the prod deploy).
+3. 🔴 Update the draft: upload `chatgpt-app-submission.json`; **Review details** → test account =
+   the `+sktest` address, the static code as the "password", login URL `https://mcp.a2me.app/mcp`,
+   and the sign-in instructions: "Choose Continue with email, type the address, enter the 6-digit
+   code given here. No inbox access is needed."
+4. 🔴 Demo video URL (section 5), release notes (section 7), screenshots (section 6), starter
+   prompts (section 4). Listing URLs: website `https://a2me.app/features/ai-integration`, support
+   `https://a2me.app/support`, privacy `https://a2me.app/privacy`, terms `https://a2me.app/terms`.
+5. 🔴 **Submit for review** and complete the attestations.
+
+### Claude Connectors Directory
+
+Any paid Claude plan can submit (Pro, Max, Ultra, Team or Enterprise); a Team org is no longer
+required. The listing belongs to the account or organization that submits, so submit from the one
+that should own it long term.
+
+1. 🔴 In Claude, add `https://mcp.a2me.app/mcp` as a custom connector, sign in as the reviewer, and
+   call every tool once (the portal's Test & launch step asks you to confirm this).
+2. 🔴 claude.ai/directory/manage → **Submit new** → **MCP connector**.
+3. Connection: **Universal URL** `https://mcp.a2me.app/mcp`. Tools: sync; all 16 show as read-only.
+4. Listing: name "A2Me", one-liner "Read-only family context from A2Me: birthdays, relationships,
+   memories and trips, to help you write cards and messages.", description = section 7 text,
+   categories Lifestyle / Productivity, docs `https://a2me.app/features/ai-integration`, privacy
+   `https://a2me.app/privacy`, support `https://a2me.app/support`, icon `assets/app-icon-512.png`,
+   slug `a2me` (permanent).
+5. Use cases: reads data only; users need an A2Me account (free).
+6. Company: Kinnectd LLC, `https://kinnectd.com`, primary contact.
+7. Authentication: **Always required**; **OAuth sign-in**; leave the default client (Claude
+   registers itself: prod Scalekit advertises CIMD with public clients, and DCR). Do not enter
+   Anthropic-held credentials.
+8. Data handling: our own API; no health data; no sponsored content.
+9. Test & launch: confirm. Do **not** put credentials in the portal. If Anthropic escalates to
+   Verified review, a reviewer emails for test access: reply with the reviewer sign-in instructions.
+10. Compliance: all 7 acknowledgments → **Submit**. Track status at claude.ai/directory/manage;
+    escalations `mcp-review@anthropic.com`.
+
+## Reference
+
+### Shared readiness
+
+| Item                                                                                                                                         | Status       |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Remote Streamable HTTP over HTTPS, `GET /mcp` 405, `POST /mcp` 401 + `resource_metadata`                                                     | ✅           |
+| Protected-resource metadata: issuer `https://kinnectd.scalekit.com/resources/res_131317420655641351`, scopes `family:read`, `offline_access` | ✅           |
+| Authorization server: PKCE S256, DCR `registration_endpoint`, CIMD supported, `none` client auth, refresh tokens                             | ✅           |
+| Every tool: `title`, `readOnlyHint`, `destructiveHint`, `openWorldHint`                                                                      | ✅           |
+| Graceful errors; 403 shown as a permission message, never as empty data                                                                      | ✅           |
+| Privacy redaction: no email/phone/address/birth year; quiet placeholders' birthdays hidden                                                   | ✅           |
+| Privacy, terms, support, docs URLs (all 200)                                                                                                 | ✅           |
+| Icon 64 px < 5 KB and 512 px                                                                                                                 | ✅ `assets/` |
+| Reviewer sign-in without an inbox                                                                                                            | 🔴 section 2 |
+| Fresh demo data                                                                                                                              | 🔴 section 3 |
+
+### Data-handling answers
+
+- Data accessed: read-only family context (names, relationship labels, month-day dates, activity
+  summaries, trips, story answers, wish lists), scoped to the signed-in member's family.
+- Never returned: email, phone, street address, birth year, financial or health data.
+- Retention: no family data stored by the server; an append-only access log (time, tool, assistant,
+  scopes) shown to members under Settings → Connected apps.
 - Third parties: OAuth via Scalekit; no family data shared beyond the connected assistant.
 - Training: not used for model training.
 
----
-
-## Claude — Connectors Directory
-
-Docs: <https://claude.com/docs/connectors/building/submission> ·
-FAQ: <https://support.claude.com/en/articles/11596036>
-
-| Requirement                                                                                                                                | Status                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| 🔴 **Team or Enterprise Claude.ai org** (Owner submits via admin settings → submission portal). Individual/Pro plans cannot submit.        | 🔴 confirm/obtain                         |
-| Streamable HTTP or SSE over HTTPS                                                                                                          | ✅                                        |
-| OAuth 2.0                                                                                                                                  | ✅                                        |
-| OAuth client mode for the portal's Auth step: **DCR / CIMD / static client held by Anthropic**                                             | 🔴 pick one — see below                   |
-| `title` + `readOnlyHint`/`destructiveHint` on every tool                                                                                   | ✅                                        |
-| Privacy policy section in README + hosted URL                                                                                              | ✅                                        |
-| Clear setup & usage docs                                                                                                                   | ✅ README                                 |
-| Screenshots (3–5 PNG ≥1000px, cropped to app response) — **only if listing as an "MCP App" with UI**                                       | n/a for data-only connector               |
-| Portal: 11 steps (Intro → Connection → Tools → Listing → Use Cases → Company → Auth → Data Handling → Test & Launch → Compliance → Review) | 🔴 Byron walks the portal with copy above |
-| Accept 7 policy acknowledgments                                                                                                            | 🔴 at submission                          |
-
-### OAuth client mode (verified 2026-08-04)
-
-Scalekit's live discovery was probed 2026-08-04: RFC 8414 OAuth AS metadata
-(`/.well-known/oauth-authorization-server`, both tenant-root and issuer-path
-variants) returns **404**; only OIDC discovery
-(`kinnectd.scalekit.com/.well-known/openid-configuration`) serves, and it
-advertises **no `registration_endpoint`** — so Dynamic Client Registration is
-not enabled on our tenant (`/oauth/register` 404s; `/connect/register` is a
-login page, not DCR). Two ways to satisfy the portal's Auth step:
-
-1. **Enable DCR in the Scalekit dashboard** (their MCP-auth product supports it;
-   look under the MCP/resource settings for a client-registration toggle). Cleanest —
-   also unlocks any future MCP client without coordination.
-2. **Static client held by Anthropic:** create a dedicated OAuth client in
-   Scalekit with Anthropic's redirect URI (`https://claude.ai/api/mcp/auth_callback`)
-   and paste the client ID (+secret if confidential) into the portal's Auth step.
-
-Either works for review; the connect flow itself (PKCE, consent, Firebase-federated
-login) is already live.
-
-### Test account (portal "Test & Launch" step)
-
-Reviewers need credentials for a **fully populated** account on the URL we submit
-(prod). **Rule (Byron, 2026-08-04): we never script-seed prod — seeding is dev-only.**
-So the reviewer account must be created **through the product itself**, like any
-real family would: sign up `reviewer@a2me.app` in the prod app, then build a small
-demo family via the normal flows (managed accounts for the relatives, a few posts,
-birthdays, a life-story answer, a wishlist). ~30–45 min of in-app setup, done once;
-we can rehearse the exact click-path on dev first so the prod pass is quick.
-🔴 Byron creates it (or delegates); credentials then go only into the portal's
-Test & Launch step.
-
-**Escalation/status:** submissions dashboard in Claude.ai; email `mcp-review@anthropic.com`.
-
----
-
-## ChatGPT — App Directory (Apps SDK)
-
-Docs: <https://developers.openai.com/apps-sdk/app-submission-guidelines>
-
-| Requirement                                                                                         | Status                              |
-| --------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| ✅ **Identity/business verification** in OpenAI Platform Dashboard under the exact publishing name. | ✅ Byron (done)                     |
-| Functioning MCP server, low latency, graceful errors                                                | ✅                                  |
-| Correct tool annotations (`readOnlyHint`/`openWorldHint`) + justify each at submission              | ✅                                  |
-| Name (≤30 chars), short + long description                                                          | ✅ draft above                      |
-| Icon 64×64px, <5KB                                                                                  | ✅ `assets/app-icon-64.png` (852 B) |
-| Interactive UI (Apps SDK widgets)                                                                   | ✅ 4 widgets built (see below)      |
-| Screenshots reflecting real behavior                                                                | 🔴 capture from live connect        |
-| Verified website                                                                                    | ✅ a2me.app/features/ai-integration |
-| Privacy policy                                                                                      | ✅ a2me.app/privacy                 |
-| Commerce restriction (physical goods only; no digital subscriptions in-app)                         | ✅ n/a — connector sells nothing    |
-| Only one version under review at a time                                                             | —                                   |
-
-**Scope decision (DECIDED — Byron, go full Apps SDK):** ship interactive inline UI
-components, not data-only. Built two React widgets rendered inside ChatGPT:
-four widgets: `get_upcoming_family_dates` → **Upcoming family dates** card,
-`get_family_members` → **Your family** roster, `get_person_profile` → **Family member**
-profile card, `get_recent_family_activity` → **Recent family activity** feed. Each is
-served as a `ui://widget/*.html` resource
-(`text/html+skybridge`) with the tool carrying `openai/outputTemplate`; the widget reads
-the tool's `structuredContent` from `window.openai.toolOutput`. Source in `widgets/src/`,
-architecture in the README. These make the listing visual and give us branded artifacts
-for social posts. Add more widgets later (person profile, activity feed) as desired.
-
----
-
-## Open items needing Byron
-
-1. 🔴 **Claude org tier** — create a Team/Enterprise Claude org to unlock the submission portal (walkthrough §A).
-2. ✅ **OpenAI identity verification** — done (Byron completed it).
-3. ✅ **Icon** — `assets/app-icon-64.png` (64px, 852 B) + `app-icon-512.png`.
-4. ✅ **ChatGPT UI scope** — decided: full Apps SDK widgets (built).
-5. ✅ **Deploy widgets to prod** — shipped in v0.0.21 (2026-07-31); prod `mcp.a2me.app` serves them. Still open: verify they render in ChatGPT end-to-end (pairs with screenshots, item 6).
-6. 🔴 **Screenshots** — co-create: connect the prod (or dev) server in ChatGPT/Claude from a **family-having** account and capture 3–5 real responses (widgets + example prompts). `byron.walker@kinnectd.com` has no family on dev; use a populated account.
-7. 🔴 **Support contact** — confirm a monitored support email/URL for the listings.
-8. 🔴 **OAuth client mode** — enable DCR in Scalekit **or** create a static client for Anthropic (see Claude section above).
-9. 🔴 **Reviewer demo family (prod, product-created)** — no script seeding in prod (dev-only rule); build the reviewer family through the normal app flows (see Test account above).
-
-### Live-endpoint verification (2026-08-04)
-
-- `https://mcp.a2me.app/mcp` — up (streamable HTTP)
-- `https://mcp.a2me.app/.well-known/oauth-protected-resource` — 200, points at Scalekit issuer, `family:read`
-- Scalekit `/.well-known/openid-configuration` — 200, PKCE `S256`; **no `registration_endpoint`** (RFC 8414 `/.well-known/oauth-authorization-server` 404s at both tenant root and issuer path)
-- `https://a2me.app/privacy` — 200
-- `https://a2me.app/features/ai-integration` — 200 (example-prompts section pending web#691)
-- All 16 tools carry `title` + `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint`
-
-See [`submission-walkthrough.md`](submission-walkthrough.md) for Byron's step-by-step.
+See [`submission-walkthrough.md`](submission-walkthrough.md) for the account-setup background.

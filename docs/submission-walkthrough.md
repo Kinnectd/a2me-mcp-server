@@ -1,5 +1,9 @@
 # Submission walkthrough — Byron's steps
 
+> **Superseded for current steps (2026-12-04):** see [`directory-submission.md`](directory-submission.md) §8.
+> Claude no longer needs a Team org (any paid plan submits at claude.ai/directory/manage), and
+> prod Scalekit now serves DCR and CIMD, so no client needs to be created for Anthropic.
+
 Action guide for the account/verification steps only you can do. Everything else
 (annotations, icon, listing copy, UI components) is handled in code. Do these two
 setups in parallel — they don't depend on each other.
@@ -28,7 +32,7 @@ role with "Directory management") can submit. A personal/Pro plan can't.
      with redirect URI `https://claude.ai/api/mcp/auth_callback`
      (details: `directory-submission.md` → "OAuth client mode").
    - **Test & Launch:** needs reviewer credentials for a populated prod account.
-     We never script-seed prod, so create `reviewer@a2me.app` through the normal
+     We never script-seed prod, so create the reviewer account through the normal
      app flows and build its demo family in-product (`directory-submission.md` →
      "Test account" has the checklist).
    - **Listing / Use cases / Company / Data handling:** paste the draft copy.
