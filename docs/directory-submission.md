@@ -137,16 +137,21 @@ story questions haven't been answered about me yet?"
 Record in a fresh Chrome profile (no old Scalekit cookie), screen only, voice-over optional.
 Upload unlisted to the A2Me YouTube channel and check it plays signed out.
 
-| Time | On screen                                                            | Say                                                                                                       |
-| ---- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 0:00 | ChatGPT → Apps → A2Me → **Connect**                                  | "A2Me keeps a family's story together. This app lets ChatGPT read your family on A2Me, read-only."        |
-| 0:10 | Scalekit sign-in: type the reviewer address, enter the code, consent | "Sign in once with your A2Me account. The app can only read; it cannot post, message or change anything." |
-| 0:25 | Prompt 1; the Upcoming family dates widget renders                   | "Upcoming birthdays and family events, with month and day only, never birth years."                       |
-| 0:45 | Prompt 2; ChatGPT drafts the message                                 | "It knows who 'my grandmother' is and what she enjoys, so the message is personal."                       |
-| 1:05 | Prompt 3; the activity summary                                       | "A quick catch-up on this week's family posts and what's coming next."                                    |
-| 1:25 | Prompt 4; trip overview                                              | "Trips show who's coming and the itinerary."                                                              |
-| 1:40 | Prompt 5; memory search results                                      | "And family memories are searchable."                                                                     |
-| 1:55 | A2Me Settings → Connected apps (web)                                 | "Members see every assistant connected to their account in Settings."                                     |
+**Never show the reviewer address or the static code on screen.** Unlike an emailed code, the
+static code keeps working while the address is allowlisted, and anyone with the link can watch.
+Blur or cut the typing at 0:10 (or pause the recording while typing), then check the final video
+frame by frame before uploading.
+
+| Time | On screen                                                        | Say                                                                                                       |
+| ---- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 0:00 | ChatGPT → Apps → A2Me → **Connect**                              | "A2Me keeps a family's story together. This app lets ChatGPT read your family on A2Me, read-only."        |
+| 0:10 | Scalekit sign-in (address and code blurred or cut), then consent | "Sign in once with your A2Me account. The app can only read; it cannot post, message or change anything." |
+| 0:25 | Prompt 1; the Upcoming family dates widget renders               | "Upcoming birthdays and family events, with month and day only, never birth years."                       |
+| 0:45 | Prompt 2; ChatGPT drafts the message                             | "It knows who 'my grandmother' is and what she enjoys, so the message is personal."                       |
+| 1:05 | Prompt 3; the activity summary                                   | "A quick catch-up on this week's family posts and what's coming next."                                    |
+| 1:25 | Prompt 4; trip overview                                          | "Trips show who's coming and the itinerary."                                                              |
+| 1:40 | Prompt 5; memory search results                                  | "And family memories are searchable."                                                                     |
+| 1:55 | A2Me Settings → Connected apps (web)                             | "Members see every assistant connected to their account in Settings."                                     |
 
 ## 6. Screenshot shot-list
 
