@@ -99,3 +99,46 @@ describe('everyday kinship words over neutral labels', () => {
     expect(ctx?.resolvedPerson.displayName).toBe('Sarah Miller');
   });
 });
+
+describe('review follow-ups', () => {
+  it('two people tied at the top are ambiguous even at full confidence', () => {
+    const two = [
+      {
+        personId: 'a',
+        displayName: 'Ann Lee',
+        relationshipLabel: 'grandparent',
+        genderedLabel: 'grandmother',
+      },
+      {
+        personId: 'b',
+        displayName: 'Bea Lee',
+        relationshipLabel: 'grandparent',
+        genderedLabel: 'grandmother',
+      },
+    ];
+    expect(resolvePersonReference(me, 'grandma', two).ambiguous).toBe(true);
+  });
+
+  it('a recorded gender that disagrees is never matched by partial fallback', () => {
+    const niece = [
+      {
+        personId: 'n',
+        displayName: 'Nia Lee',
+        relationshipLabel: 'niece/nephew',
+        genderedLabel: 'niece',
+      },
+    ];
+    expect(resolvePersonReference(me, 'nephew', niece).matches).toHaveLength(0);
+  });
+
+  it('unknown words such as "constructor" return no match instead of throwing', () => {
+    expect(resolvePersonReference(me, 'constructor', family).matches).toHaveLength(0);
+  });
+
+  it('"brother in law" still matches a brother-in-law label', () => {
+    const inLaw = [
+      { personId: 'i', displayName: 'James Chen', relationshipLabel: 'brother-in-law' },
+    ];
+    expect(resolvePersonReference(me, 'brother in law', inLaw).matches[0]?.personId).toBe('i');
+  });
+});

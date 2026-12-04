@@ -28,6 +28,18 @@ const members = [
     relationshipLabel: 'aunt/uncle',
     genderedLabel: 'aunt/uncle',
   },
+  {
+    personId: 'gg',
+    displayName: 'Ruth Miller',
+    relationshipLabel: 'great-grandparent',
+    genderedLabel: 'great-grandparent',
+  },
+  {
+    personId: 'c1',
+    displayName: 'José Ortiz',
+    relationshipLabel: 'cousin',
+    genderedLabel: 'cousin',
+  },
 ];
 const dates = [
   {
@@ -53,6 +65,22 @@ const dates = [
     relatedPersonIds: ['a1'],
     relationshipLabels: ['aunt/uncle'],
     daysUntil: 250,
+  },
+  {
+    date: md(300),
+    type: 'birthday',
+    title: "Ruth Miller's Birthday",
+    relatedPersonIds: ['gg'],
+    relationshipLabels: ['great-grandparent'],
+    daysUntil: 300,
+  },
+  {
+    date: md(320),
+    type: 'birthday',
+    title: "José Ortiz's Birthday",
+    relatedPersonIds: ['c1'],
+    relationshipLabels: ['cousin'],
+    daysUntil: 320,
   },
 ];
 
@@ -92,6 +120,25 @@ describe('answer_family_date_question', () => {
 
   it('matches first names as whole words ("all" is not "Al")', async () => {
     const r = await ask('Show me all the birthdays');
-    expect(r.totalMatches).toBe(3);
+    expect(r.totalMatches).toBe(5);
+  });
+
+  const titles = (r: { matchedDates: { title: string }[] }) => r.matchedDates.map((d) => d.title);
+
+  it('keeps "great" in "great grandma"', async () => {
+    expect(titles(await ask("When is great grandma's birthday?"))).toEqual([
+      "Ruth Miller's Birthday",
+    ]);
+  });
+
+  it('recognizes non-ASCII names and relationship labels', async () => {
+    expect(titles(await ask("When is José's birthday?"))).toEqual(["José Ortiz's Birthday"]);
+    expect(titles(await ask("When is my cousin's birthday?"))).toEqual(["José Ortiz's Birthday"]);
+  });
+
+  it('plural kinship words cover everyone who fits', async () => {
+    expect(titles(await ask("When are my parents' birthdays?"))).toEqual([
+      "Sarah Miller's Birthday",
+    ]);
   });
 });

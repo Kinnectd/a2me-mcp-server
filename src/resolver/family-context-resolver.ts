@@ -116,6 +116,16 @@ function splitGreats(word: string): { greats: string; base: string } {
   return { greats: m[1], base: m[2] };
 }
 
+/** Own-property lookup, so a query like "constructor" is never mistaken for a kinship word. */
+function kinWord(base: string): KinWord | undefined {
+  return Object.hasOwn(KINSHIP_WORDS, base) ? KINSHIP_WORDS[base] : undefined;
+}
+
+/** True when the query is an everyday kinship word ("grandma", "my great grandpa"). */
+export function isKinshipWord(query: string): boolean {
+  return kinWord(splitGreats(normalizeQuery(query)).base) !== undefined;
+}
+
 /**
  * Scores an everyday kinship word ("grandma", "my dad", "great grandpa") against a member.
  * 0.9 = the member's kinship matches and, for a gendered word, their gender is on record and
@@ -124,7 +134,7 @@ function splitGreats(word: string): { greats: string; base: string } {
  */
 export function kinshipScore(member: ResolverMember, query: string): number {
   const q = splitGreats(normalizeQuery(query));
-  const kin = KINSHIP_WORDS[q.base];
+  const kin = kinWord(q.base);
   if (!kin) return 0;
 
   const neutral = splitGreats(member.relationshipLabel);
@@ -153,12 +163,13 @@ function scoreMatch(member: ResolverMember, query: string): number {
   const firstName = member.displayName.split(' ')[0].toLowerCase();
   if (firstName === normalized) return 0.95;
 
-  // Relationship label exact match
-  if (label === normalized) return 0.9;
+  // Relationship label exact match ("brother in law" matches "brother-in-law")
+  if (label === normalized || label === normalized.replace(/\s+/g, '-')) return 0.9;
 
   // Everyday kinship word ("grandma" → a grandparent)
-  const kin = kinshipScore(member, query);
-  if (kin > 0) return kin;
+  // A recognized kinship word is decided here: a 0 means the kinship or a recorded gender
+  // disagrees, so it must not fall through to partial matching below.
+  if (isKinshipWord(query)) return kinshipScore(member, query);
 
   // Partial name match
   if (member.displayName.toLowerCase().includes(normalized)) return 0.7;
@@ -198,7 +209,10 @@ export function resolvePersonReference(
     confidence: s.score,
   }));
 
-  const ambiguous = matches.length > 1 && topScore < 0.9;
+  // Ambiguous when several people tie for the best score (e.g. two grandmothers on record), or
+  // when nothing is a confident match and several are close.
+  const tiedAtTop = scored.filter((s) => s.score === topScore).length > 1;
+  const ambiguous = tiedAtTop || (matches.length > 1 && topScore < 0.9);
 
   return {
     matches,

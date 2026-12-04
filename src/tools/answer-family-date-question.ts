@@ -16,28 +16,44 @@ export async function answerFamilyDateQuestion(
   const allDates = await client.getUpcomingDates(auth.userId, 365);
 
   const question = input.question.toLowerCase();
-  const words = question.match(/[a-z]+(?:[-'][a-z]+)*/g) ?? [];
-  const wordSet = new Set(words.map((w) => w.replace(/'s$/, '')));
+  // Unicode-aware tokens ("José's" stays one name); "great grandma" becomes one token.
+  const tokens = (
+    question
+      .replace(/\bgreat[\s-]+/gu, 'great-')
+      .match(/[\p{L}\p{M}]+(?:[-'’/][\p{L}\p{M}]+)*/gu) ?? []
+  ).map((w) => w.replace(/['’]s?$/u, ''));
+  const wordSet = new Set(tokens);
+  const phrase = ` ${tokens.join(' ')} `;
 
-  // Who is the question about? A first name ("Jan's birthday") or an everyday kinship word
-  // ("mom", "grandma") — matched as whole words, so a name like "Al" never matches "all".
+  // Who is the question about? A first name ("Jan's birthday"), a relationship label ("my
+  // cousin", "brother-in-law"), or an everyday kinship word ("mom", "grandparents") — always
+  // whole words, so a name like "Al" never matches "all".
   const members = await client.getFamilyMembersDetailed(auth.userId);
   let personIds: Set<string> | null = null;
   const byName = members.filter((m) => {
     const first = m.displayName.split(' ')[0]?.toLowerCase();
     return !!first && first.length > 1 && wordSet.has(first);
   });
+  const byLabel = members.filter((m) => {
+    const label = m.relationshipLabel.toLowerCase().replace(/\s+/g, '-');
+    return phrase.includes(` ${label} `) || phrase.includes(` ${label}s `);
+  });
   if (byName.length > 0) {
     personIds = new Set(byName.map((m) => m.personId));
+  } else if (byLabel.length > 0) {
+    personIds = new Set(byLabel.map((m) => m.personId));
   } else {
-    for (const w of wordSet) {
-      const kin = members.filter((m) => kinshipScore(m, w) > 0);
-      if (kin.length > 0) {
+    for (const token of wordSet) {
+      // Plurals ("parents", "grandmas") ask about everyone who fits.
+      for (const w of token.endsWith('s') ? [token, token.slice(0, -1)] : [token]) {
+        const kin = members.filter((m) => kinshipScore(m, w) > 0);
+        if (kin.length === 0) continue;
         // When gender is on record, prefer the people it agrees with; otherwise every candidate.
         const top = Math.max(...kin.map((m) => kinshipScore(m, w)));
         personIds = new Set(kin.filter((m) => kinshipScore(m, w) === top).map((m) => m.personId));
         break;
       }
+      if (personIds) break;
     }
   }
 
