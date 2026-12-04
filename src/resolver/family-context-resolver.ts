@@ -10,21 +10,93 @@ export interface ResolverMember {
   personId: string;
   displayName: string;
   relationshipLabel: string;
+  /**
+   * The gendered kinship word ("grandmother") when the person's gender is on record, else the
+   * same neutral word as `relationshipLabel`. Used only to narrow a match; never shown as a fact.
+   */
+  genderedLabel?: string | null;
   interests?: string[];
   bioSummary?: string | null;
 }
 
-const RELATIONSHIP_ALIASES: Record<string, string[]> = {
-  mother: ['mom', 'mum', 'mama', 'my mother', 'my mom'],
-  father: ['dad', 'papa', 'my father', 'my dad'],
-  grandmother: ['grandma', 'nana', 'gran', 'my grandmother', 'my grandma'],
-  sister: ['sis', 'my sister'],
-  brother: ['bro', 'my brother'],
-  'brother-in-law': ['my brother-in-law', 'brother in law'],
-  uncle: ['my uncle'],
-  cousin: ['my cousin'],
-  partner: ['my partner', 'my spouse', 'significant other'],
-  son: ['my son', 'my boy'],
+/**
+ * Gendered kinship words and their neutral form. kinnectd-api labels family members with neutral
+ * kinship ("parent", "grandparent", "sibling", "aunt/uncle") and only gives a gendered word when
+ * the person's gender is on record, so a member asking about "grandma" has to be matched against
+ * "grandparent". Mirrors kinnectd-core's GenderedKinshipLabeler.
+ */
+const GENDERED_TO_NEUTRAL: Record<string, string> = {
+  mother: 'parent',
+  father: 'parent',
+  grandmother: 'grandparent',
+  grandfather: 'grandparent',
+  sister: 'sibling',
+  brother: 'sibling',
+  daughter: 'child',
+  son: 'child',
+  granddaughter: 'grandchild',
+  grandson: 'grandchild',
+  aunt: 'aunt/uncle',
+  uncle: 'aunt/uncle',
+  niece: 'niece/nephew',
+  nephew: 'niece/nephew',
+  wife: 'partner',
+  husband: 'partner',
+};
+
+/** Everyday words people use for a relative → the neutral kinship(s) and the gendered word, if any. */
+interface KinWord {
+  neutral: string[];
+  gendered?: string;
+}
+const PARTNER = ['partner', 'spouse'];
+const KINSHIP_WORDS: Record<string, KinWord> = {
+  parent: { neutral: ['parent'] },
+  mom: { neutral: ['parent'], gendered: 'mother' },
+  mum: { neutral: ['parent'], gendered: 'mother' },
+  mama: { neutral: ['parent'], gendered: 'mother' },
+  mommy: { neutral: ['parent'], gendered: 'mother' },
+  mother: { neutral: ['parent'], gendered: 'mother' },
+  dad: { neutral: ['parent'], gendered: 'father' },
+  daddy: { neutral: ['parent'], gendered: 'father' },
+  papa: { neutral: ['parent'], gendered: 'father' },
+  father: { neutral: ['parent'], gendered: 'father' },
+  grandparent: { neutral: ['grandparent'] },
+  grandma: { neutral: ['grandparent'], gendered: 'grandmother' },
+  grandmom: { neutral: ['grandparent'], gendered: 'grandmother' },
+  granny: { neutral: ['grandparent'], gendered: 'grandmother' },
+  gran: { neutral: ['grandparent'], gendered: 'grandmother' },
+  nana: { neutral: ['grandparent'], gendered: 'grandmother' },
+  grandmother: { neutral: ['grandparent'], gendered: 'grandmother' },
+  grandpa: { neutral: ['grandparent'], gendered: 'grandfather' },
+  granddad: { neutral: ['grandparent'], gendered: 'grandfather' },
+  grandad: { neutral: ['grandparent'], gendered: 'grandfather' },
+  gramps: { neutral: ['grandparent'], gendered: 'grandfather' },
+  grandfather: { neutral: ['grandparent'], gendered: 'grandfather' },
+  sibling: { neutral: ['sibling'] },
+  sis: { neutral: ['sibling'], gendered: 'sister' },
+  sister: { neutral: ['sibling'], gendered: 'sister' },
+  bro: { neutral: ['sibling'], gendered: 'brother' },
+  brother: { neutral: ['sibling'], gendered: 'brother' },
+  child: { neutral: ['child'] },
+  kid: { neutral: ['child'] },
+  daughter: { neutral: ['child'], gendered: 'daughter' },
+  son: { neutral: ['child'], gendered: 'son' },
+  boy: { neutral: ['child'], gendered: 'son' },
+  grandchild: { neutral: ['grandchild'] },
+  grandkid: { neutral: ['grandchild'] },
+  granddaughter: { neutral: ['grandchild'], gendered: 'granddaughter' },
+  grandson: { neutral: ['grandchild'], gendered: 'grandson' },
+  aunt: { neutral: ['aunt/uncle'], gendered: 'aunt' },
+  auntie: { neutral: ['aunt/uncle'], gendered: 'aunt' },
+  uncle: { neutral: ['aunt/uncle'], gendered: 'uncle' },
+  niece: { neutral: ['niece/nephew'], gendered: 'niece' },
+  nephew: { neutral: ['niece/nephew'], gendered: 'nephew' },
+  partner: { neutral: PARTNER },
+  spouse: { neutral: PARTNER },
+  'significant other': { neutral: PARTNER },
+  wife: { neutral: PARTNER, gendered: 'wife' },
+  husband: { neutral: PARTNER, gendered: 'husband' },
 };
 
 function normalizeQuery(query: string): string {
@@ -34,11 +106,44 @@ function normalizeQuery(query: string): string {
     .replace(/^my\s+/, '');
 }
 
+/** Splits "great-great-grandma" / "great grandma" into its "great-" prefix and the base word. */
+function splitGreats(word: string): { greats: string; base: string } {
+  const w = word
+    .toLowerCase()
+    .trim()
+    .replace(/\bgreat\s+/g, 'great-');
+  const m = /^((?:great-)*)(.*)$/.exec(w)!;
+  return { greats: m[1], base: m[2] };
+}
+
+/**
+ * Scores an everyday kinship word ("grandma", "my dad", "great grandpa") against a member.
+ * 0.9 = the member's kinship matches and, for a gendered word, their gender is on record and
+ * agrees; 0.75 = kinship matches but gender is not on record (a candidate, never an assumption);
+ * 0 = no match or gender on record that disagrees.
+ */
+export function kinshipScore(member: ResolverMember, query: string): number {
+  const q = splitGreats(normalizeQuery(query));
+  const kin = KINSHIP_WORDS[q.base];
+  if (!kin) return 0;
+
+  const neutral = splitGreats(member.relationshipLabel);
+  if (neutral.greats !== q.greats) return 0;
+  const memberNeutral = GENDERED_TO_NEUTRAL[neutral.base] ?? neutral.base;
+  if (!kin.neutral.includes(memberNeutral)) return 0;
+  if (!kin.gendered) return 0.9;
+
+  const gendered = splitGreats(member.genderedLabel || member.relationshipLabel).base;
+  const genderOnRecord = gendered in GENDERED_TO_NEUTRAL;
+  if (genderOnRecord) return gendered === kin.gendered ? 0.9 : 0;
+  return 0.75;
+}
+
 function scoreMatch(member: ResolverMember, query: string): number {
   const normalized = normalizeQuery(query);
   // Live family labels are typically title-cased ("Parent", "Mother"); the mock's are lowercase.
-  // Compare on a lowercased label (and use it for alias lookup) so matching works either way —
-  // results still carry the member's original label.
+  // Compare on a lowercased label so matching works either way — results still carry the
+  // member's original label.
   const label = member.relationshipLabel.toLowerCase();
 
   // Exact name match
@@ -51,9 +156,9 @@ function scoreMatch(member: ResolverMember, query: string): number {
   // Relationship label exact match
   if (label === normalized) return 0.9;
 
-  // Relationship alias match
-  const aliases = RELATIONSHIP_ALIASES[label] || [];
-  if (aliases.some((a) => a === query.toLowerCase().trim())) return 0.9;
+  // Everyday kinship word ("grandma" → a grandparent)
+  const kin = kinshipScore(member, query);
+  if (kin > 0) return kin;
 
   // Partial name match
   if (member.displayName.toLowerCase().includes(normalized)) return 0.7;
@@ -130,23 +235,26 @@ export function resolveRelationshipReference(
     };
   }
 
-  // Check aliases
-  for (const [relLabel, aliases] of Object.entries(RELATIONSHIP_ALIASES)) {
-    if (aliases.some((a) => normalizeQuery(a) === normalized || a === label.toLowerCase().trim())) {
-      const aliasMatches = members.filter((m) => m.relationshipLabel.toLowerCase() === relLabel);
-      if (aliasMatches.length > 0) {
-        return {
-          matches: aliasMatches.map((m) => ({
-            personId: m.personId,
-            displayName: m.displayName,
-            relationshipLabel: m.relationshipLabel,
-            confidence: 0.9,
-          })),
-          ambiguous: aliasMatches.length > 1,
-          suggestion: null,
-        };
-      }
-    }
+  // Everyday kinship words ("dad", "grandma"); prefer people whose gender is on record and agrees.
+  const scored = members
+    .map((m) => ({ m, score: kinshipScore(m, label) }))
+    .filter((s) => s.score > 0);
+  if (scored.length > 0) {
+    const top = Math.max(...scored.map((s) => s.score));
+    const kinMatches = scored.filter((s) => s.score === top).map((s) => s.m);
+    return {
+      matches: kinMatches.map((m) => ({
+        personId: m.personId,
+        displayName: m.displayName,
+        relationshipLabel: m.relationshipLabel,
+        confidence: top,
+      })),
+      ambiguous: kinMatches.length > 1,
+      suggestion:
+        kinMatches.length > 1
+          ? `Found ${kinMatches.length} family members who could be "${label}": ${kinMatches.map((m) => `${m.displayName} (${m.relationshipLabel})`).join(', ')}.`
+          : null,
+    };
   }
 
   return {
@@ -267,7 +375,7 @@ export function getMessageContext(
       `Reference their interest in ${interests[0]} or ${interests[1] || interests[0]}`,
     );
   }
-  suggestedAngles.push(`Mention your relationship as their ${member.relationshipLabel}`);
+  suggestedAngles.push(`Mention what they mean to you as your ${member.relationshipLabel}`);
   if (resolvedOccasion === 'birthday') {
     suggestedAngles.push('Include a warm birthday wish');
     suggestedAngles.push('Recall a shared memory or experience');
