@@ -142,3 +142,14 @@ describe('review follow-ups', () => {
     expect(resolvePersonReference(me, 'brother in law', inLaw).matches[0]?.personId).toBe('i');
   });
 });
+
+describe('review round 2', () => {
+  it('resolveRelationshipReference accepts "brother in law"', () => {
+    const inLaw = [
+      { personId: 'i', displayName: 'James Chen', relationshipLabel: 'brother-in-law' },
+    ];
+    expect(resolveRelationshipReference(me, 'brother in law', inLaw).matches[0]?.personId).toBe(
+      'i',
+    );
+  });
+});

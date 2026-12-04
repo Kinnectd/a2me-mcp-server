@@ -43,18 +43,19 @@ export async function answerFamilyDateQuestion(
   } else if (byLabel.length > 0) {
     personIds = new Set(byLabel.map((m) => m.personId));
   } else {
+    // Every kinship reference counts ("mom and dad's birthdays"); plurals ("parents") ask about
+    // everyone who fits. When gender is on record, prefer the people it agrees with.
+    const found = new Set<string>();
     for (const token of wordSet) {
-      // Plurals ("parents", "grandmas") ask about everyone who fits.
       for (const w of token.endsWith('s') ? [token, token.slice(0, -1)] : [token]) {
         const kin = members.filter((m) => kinshipScore(m, w) > 0);
         if (kin.length === 0) continue;
-        // When gender is on record, prefer the people it agrees with; otherwise every candidate.
         const top = Math.max(...kin.map((m) => kinshipScore(m, w)));
-        personIds = new Set(kin.filter((m) => kinshipScore(m, w) === top).map((m) => m.personId));
+        kin.filter((m) => kinshipScore(m, w) === top).forEach((m) => found.add(m.personId));
         break;
       }
-      if (personIds) break;
     }
+    if (found.size > 0) personIds = found;
   }
 
   let relevantDates = personIds

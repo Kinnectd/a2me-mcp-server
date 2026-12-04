@@ -232,7 +232,11 @@ export function resolveRelationshipReference(
   const members = family.filter((m) => m.personId !== userId);
 
   // Labels may be title-cased in live data — compare lowercased (see scoreMatch).
-  const directMatch = members.filter((m) => m.relationshipLabel.toLowerCase() === normalized);
+  const hyphenated = normalized.replace(/\s+/g, '-');
+  const directMatch = members.filter((m) => {
+    const l = m.relationshipLabel.toLowerCase();
+    return l === normalized || l === hyphenated;
+  });
   if (directMatch.length > 0) {
     return {
       matches: directMatch.map((m) => ({

@@ -136,6 +136,11 @@ describe('answer_family_date_question', () => {
     expect(titles(await ask("When is my cousin's birthday?"))).toEqual(["José Ortiz's Birthday"]);
   });
 
+  it('every kinship word in the question counts ("grandma and mom")', async () => {
+    const r = await ask("When are grandma and mom's birthdays?");
+    expect(titles(r).sort()).toEqual(["Margaret Miller's Birthday", "Sarah Miller's Birthday"]);
+  });
+
   it('plural kinship words cover everyone who fits', async () => {
     expect(titles(await ask("When are my parents' birthdays?"))).toEqual([
       "Sarah Miller's Birthday",
