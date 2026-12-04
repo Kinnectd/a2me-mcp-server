@@ -2,7 +2,67 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/auth-context.js';
 import { A2MeApiClient } from '../client/a2me-api-client.js';
 import { config } from '../config.js';
-import { kinshipScore } from '../resolver/family-context-resolver.js';
+import type { FamilyMemberDetail } from '../types/index.js';
+import { kinshipScore, neutralKinship } from '../resolver/family-context-resolver.js';
+
+/**
+ * Joins multi-word relationships into one hyphenated token before splitting, so "brother in
+ * law" is never read as "brother", and "great grand mother" keeps its generation:
+ * "brother in law" → "brother-in-law", "step mom" → "step-mom", "great grand mother" →
+ * "great-grandmother".
+ */
+export function normalizeCompoundRelationships(text: string): string {
+  return text
+    .replace(
+      /\bgrand[\s-]+(mother|father|ma|pa|mom|dad|parent|son|daughter|child|kid)/gu,
+      'grand$1',
+    )
+    .replace(/([\p{L}\p{M}]+)[\s-]+in[\s-]+laws?\b/gu, '$1-in-law')
+    .replace(/\b(step|half)[\s-]+/gu, '$1-')
+    .replace(/\bgreat[\s-]+/gu, 'great-');
+}
+
+const norm = (label: string | null | undefined) =>
+  (label ?? '').toLowerCase().trim().replace(/\s+/g, '-');
+
+/**
+ * The family members one reference names: a first name, a literal or gendered relationship label
+ * ("cousin", "brother-in-law"), a step/in-law compound ("mother-in-law" → a "parent-in-law"), or
+ * an everyday kinship word ("mom", "grandparents"). Plurals ask about everyone who fits; when
+ * gender is on record, the people it agrees with are preferred.
+ */
+function resolveReference(token: string, members: FamilyMemberDetail[]): string[] {
+  const forms = token.endsWith('s') && token.length > 3 ? [token, token.slice(0, -1)] : [token];
+
+  const byName = members.filter((m) => {
+    const first = m.displayName.split(' ')[0]?.toLowerCase();
+    return !!first && first.length > 1 && first === token;
+  });
+  const byLabel = members.filter(
+    (m) => forms.includes(norm(m.genderedLabel)) || forms.includes(norm(m.relationshipLabel)),
+  );
+  if (byName.length > 0 || byLabel.length > 0) {
+    return [...byName, ...byLabel].map((m) => m.personId);
+  }
+
+  for (const f of forms) {
+    const compound = /^step-(.+)$/u.exec(f) ?? /^(.+)-in-law$/u.exec(f);
+    if (compound) {
+      // "brothers-in-law" asks about every brother-in-law: singularize the base word.
+      const base = compound[1];
+      const n = neutralKinship(base.length > 3 && base.endsWith('s') ? base.slice(0, -1) : base);
+      const labels = f.startsWith('step-') ? [`step-${n}`, `step${n}`] : [`${n}-in-law`];
+      const hits = members.filter((m) => labels.includes(norm(m.relationshipLabel)));
+      if (hits.length > 0) return hits.map((m) => m.personId);
+      continue; // never fall back to the bare word: "step-mom" is not "mom"
+    }
+    const kin = members.filter((m) => kinshipScore(m, f) > 0);
+    if (kin.length === 0) continue;
+    const top = Math.max(...kin.map((m) => kinshipScore(m, f)));
+    return kin.filter((m) => kinshipScore(m, f) === top).map((m) => m.personId);
+  }
+  return [];
+}
 
 export const answerFamilyDateQuestionSchema = z.object({
   question: z.string().min(1),
@@ -16,47 +76,19 @@ export async function answerFamilyDateQuestion(
   const allDates = await client.getUpcomingDates(auth.userId, 365);
 
   const question = input.question.toLowerCase();
-  // Unicode-aware tokens ("José's" stays one name); "great grandma" becomes one token.
+  // Unicode-aware tokens ("José's" stays one name); multi-word relationships become one token.
   const tokens = (
-    question
-      .replace(/\bgreat[\s-]+/gu, 'great-')
-      .match(/[\p{L}\p{M}]+(?:[-'’/][\p{L}\p{M}]+)*/gu) ?? []
+    normalizeCompoundRelationships(question).match(/[\p{L}\p{M}]+(?:[-'’/][\p{L}\p{M}]+)*/gu) ?? []
   ).map((w) => w.replace(/['’]s?$/u, ''));
-  const wordSet = new Set(tokens);
-  const phrase = ` ${tokens.join(' ')} `;
 
-  // Who is the question about? A first name ("Jan's birthday"), a relationship label ("my
-  // cousin", "brother-in-law"), or an everyday kinship word ("mom", "grandparents") — always
-  // whole words, so a name like "Al" never matches "all".
+  // Every reference in the question is resolved on its own and the results are combined, so
+  // "my cousin's and mom's birthdays" covers both. Whole words only: "Al" never matches "all".
   const members = await client.getFamilyMembersDetailed(auth.userId);
-  let personIds: Set<string> | null = null;
-  const byName = members.filter((m) => {
-    const first = m.displayName.split(' ')[0]?.toLowerCase();
-    return !!first && first.length > 1 && wordSet.has(first);
-  });
-  const byLabel = members.filter((m) => {
-    const label = m.relationshipLabel.toLowerCase().replace(/\s+/g, '-');
-    return phrase.includes(` ${label} `) || phrase.includes(` ${label}s `);
-  });
-  if (byName.length > 0) {
-    personIds = new Set(byName.map((m) => m.personId));
-  } else if (byLabel.length > 0) {
-    personIds = new Set(byLabel.map((m) => m.personId));
-  } else {
-    // Every kinship reference counts ("mom and dad's birthdays"); plurals ("parents") ask about
-    // everyone who fits. When gender is on record, prefer the people it agrees with.
-    const found = new Set<string>();
-    for (const token of wordSet) {
-      for (const w of token.endsWith('s') ? [token, token.slice(0, -1)] : [token]) {
-        const kin = members.filter((m) => kinshipScore(m, w) > 0);
-        if (kin.length === 0) continue;
-        const top = Math.max(...kin.map((m) => kinshipScore(m, w)));
-        kin.filter((m) => kinshipScore(m, w) === top).forEach((m) => found.add(m.personId));
-        break;
-      }
-    }
-    if (found.size > 0) personIds = found;
+  const found = new Set<string>();
+  for (const token of new Set(tokens)) {
+    for (const id of resolveReference(token, members)) found.add(id);
   }
+  const personIds: Set<string> | null = found.size > 0 ? found : null;
 
   let relevantDates = personIds
     ? allDates.filter((d) => d.relatedPersonIds.some((id) => personIds!.has(id)))
