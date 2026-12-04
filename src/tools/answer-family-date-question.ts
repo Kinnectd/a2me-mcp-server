@@ -137,20 +137,18 @@ export function resolveQuestionPeople(
   for (let i = 0; i < refs.length; i++) {
     const ref = refs[i];
     const next = refs[i + 1];
-    // Only an adjacent relationship + name with no list or possessive boundary between them
-    // ("my cousin José's") is one phrase; "my cousins', José's" are separate references.
-    if (
-      ref.kind === 'relation' &&
-      ref.ids.length > 0 &&
-      !tokens[i].boundaryAfter &&
-      next?.kind === 'name'
-    ) {
-      const both = next.ids.filter((id) => ref.ids.includes(id));
-      if (both.length > 0) {
-        both.forEach((id) => ids.add(id));
-        i++; // the name is consumed by this phrase
-        continue;
-      }
+    // An adjacent relationship + name with no list or possessive boundary between them ("my
+    // cousin José's", "grandma Ruth") is one phrase; "my cousins', José's" are separate
+    // references. The relationship is checked against the named people themselves (not ranked
+    // across the whole family), and the phrase is consumed either way: the name is the more
+    // specific part, so it wins if the relationship doesn't fit.
+    const isRelationWord = ref.kind === 'relation' && (ref.ids.length > 0 || ref.unmatched);
+    if (isRelationWord && !tokens[i].boundaryAfter && next?.kind === 'name') {
+      const named = members.filter((m) => next.ids.includes(m.personId));
+      const fits = named.filter((m) => resolveReference(tokens[i].word, [m]).ids.length > 0);
+      (fits.length > 0 ? fits : named).forEach((m) => ids.add(m.personId));
+      i++; // the name is consumed by this phrase
+      continue;
     }
     if (ref.unmatched) unmatched.push(tokens[i].word);
     ref.ids.forEach((id) => ids.add(id));
