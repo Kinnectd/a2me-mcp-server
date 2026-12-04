@@ -39,4 +39,12 @@ describe('relationship qualified by a name', () => {
   it('separate references are still combined', () => {
     expect(ids("When are grandma's and Edna's birthdays?", family)).toEqual(['g1', 'gg']);
   });
+
+  it('among people who share a name, a recorded gender still wins', () => {
+    const twoRuths = [
+      member('r1', 'Ruth Miller', 'grandparent', 'grandmother'),
+      member('r2', 'Ruth Park', 'grandparent'),
+    ];
+    expect(ids("When is my grandma Ruth's birthday?", twoRuths)).toEqual(['r1']);
+  });
 });
