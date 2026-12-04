@@ -158,8 +158,12 @@ export function resolveQuestionPeople(
   return { ids, unmatched };
 }
 
+/** Words that only introduce the name after a relationship ("my cousin named José"). */
+const NAME_QUALIFIERS = new Set(['named', 'called']);
+
 /** Splits a question into words (Unicode-aware; multi-word relationships kept whole), noting
- * where a possessive or list separator ends a reference. */
+ * where a possessive or list separator (, ; &) ends a reference. Qualifiers like "named" are
+ * dropped so the relationship and the name stay adjacent. */
 export function tokenizeQuestion(question: string): QuestionToken[] {
   const text = normalizeCompoundRelationships(question.toLowerCase());
   const out: QuestionToken[] = [];
@@ -167,10 +171,9 @@ export function tokenizeQuestion(question: string): QuestionToken[] {
     const raw = m[0];
     const rest = text.slice((m.index ?? 0) + raw.length);
     const possessive = /['’]s$/u.test(raw) || /^['’]/u.test(rest);
-    out.push({
-      word: raw.replace(/['’]s?$/u, ''),
-      boundaryAfter: possessive || /^\s*[,;]/u.test(rest),
-    });
+    const word = raw.replace(/['’]s?$/u, '');
+    if (NAME_QUALIFIERS.has(word)) continue;
+    out.push({ word, boundaryAfter: possessive || /^\s*[,;&]/u.test(rest) });
   }
   return out;
 }

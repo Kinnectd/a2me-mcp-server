@@ -92,6 +92,7 @@ const KINSHIP_WORDS: Record<string, KinWord> = {
   uncle: { neutral: ['aunt/uncle'], gendered: 'uncle' },
   niece: { neutral: ['niece/nephew'], gendered: 'niece' },
   nephew: { neutral: ['niece/nephew'], gendered: 'nephew' },
+  cousin: { neutral: ['cousin'] },
   partner: { neutral: PARTNER },
   spouse: { neutral: PARTNER },
   'significant other': { neutral: PARTNER },
