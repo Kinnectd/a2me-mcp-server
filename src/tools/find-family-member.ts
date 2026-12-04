@@ -12,7 +12,7 @@ export async function findFamilyMember(input: z.infer<typeof findFamilyMemberSch
   const auth = requireAuth();
   const client = new A2MeApiClient(config.a2meApiUrl, config.a2meAuthToken);
   // Match over the caller's real family (mock when A2ME_USE_MOCK is on).
-  const family = await client.getFamilyMembers(auth.userId);
+  const family = await client.getFamilyMembersDetailed(auth.userId);
   const result = resolvePersonReference(auth.userId, input.query, family);
 
   return {

@@ -23,6 +23,9 @@ export interface FamilyMember {
 export interface FamilyMemberDetail extends FamilyMember {
   interests: string[];
   bioSummary: string | null;
+  /** Gendered kinship word when gender is on record (else the neutral word). Internal: used only
+   * to narrow "grandma"-style lookups, never returned as a fact about the person. */
+  genderedLabel?: string | null;
 }
 
 export interface FamilyDate {

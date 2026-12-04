@@ -492,6 +492,7 @@ export class A2MeApiClient {
       ...A2MeApiClient.toFamilyMember(m),
       interests: parseInterests(m.user.interests),
       bioSummary: m.user.bio?.trim() || null,
+      genderedLabel: m.genderedLabel ?? null,
     }));
   }
 
@@ -529,7 +530,7 @@ export class A2MeApiClient {
         date: monthDayOf(start),
         type: 'event',
         title: e.title,
-        relatedPersonIds: [e.owner.id, ...coHostIds, ...guestIds],
+        relatedPersonIds: [...new Set([e.owner.id, ...coHostIds, ...guestIds])],
         relationshipLabels: [],
         daysUntil: daysUntilDate(start),
       });
