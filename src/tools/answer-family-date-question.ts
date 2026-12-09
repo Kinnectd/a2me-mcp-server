@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/auth-context.js';
 import { A2MeApiClient } from '../client/a2me-api-client.js';
 import { config } from '../config.js';
+import { relationshipDatesForPeople } from './get-relationship-dates.js';
 import type { FamilyMemberDetail } from '../types/index.js';
 import {
   genderedKinship,
@@ -190,6 +191,7 @@ export async function answerFamilyDateQuestion(
   const allDates = await client.getUpcomingDates(auth.userId, 365);
 
   const question = input.question.toLowerCase();
+
   // Every reference in the question is resolved on its own and the results are combined, so
   // "my cousin's and mom's birthdays" covers both. Whole words only: "Al" never matches "all".
   // A recognized relationship that fits nobody ("step mom" with no step-parent) narrows to no
@@ -197,6 +199,22 @@ export async function answerFamilyDateQuestion(
   const members = await client.getFamilyMembersDetailed(auth.userId);
   const { ids: found, unmatched } = resolveQuestionPeople(tokenizeQuestion(question), members);
   const personIds: Set<string> | null = found.size > 0 || unmatched.length > 0 ? found : null;
+
+  // Couple questions (married, together, engaged, wedding) are answered from the relationship dates on
+  // record (kinnectd-strategy#372), not from the upcoming-dates list.
+  if (/\b(married|marry|wedding|together|engaged|engagement|dating)\b/.test(question)) {
+    let ids = [...found];
+    // "my parents": a parent's partnerships include the other parent.
+    if (ids.length === 0 && /\bparents\b/.test(question)) {
+      const parent = members.find((m) =>
+        ['mother', 'father', 'parent'].includes(m.relationshipLabel.toLowerCase()),
+      );
+      if (parent) ids = [parent.personId];
+    }
+    if (ids.length > 0) {
+      return relationshipDatesForPeople(client, auth.userId, ids[0], ids[1]);
+    }
+  }
 
   let relevantDates = personIds
     ? allDates.filter((d) => d.relatedPersonIds.some((id) => personIds!.has(id)))
