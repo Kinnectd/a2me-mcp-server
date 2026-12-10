@@ -36,7 +36,7 @@ describe('request _meta timezone (E2E through the MCP app)', () => {
               {
                 id: 'e1',
                 title: "New Year's Eve game night",
-                startTime: '2031-01-01T01:00:00Z', // 7 PM Dec 31 in Chicago
+                startTime: '2030-12-31T01:00:00Z', // 7 PM Dec 30 in Chicago, Dec 31 in UTC
                 owner: { id: 'p1', username: 'j', fullName: 'J' },
               },
             ],
@@ -47,7 +47,7 @@ describe('request _meta timezone (E2E through the MCP app)', () => {
     );
     // Fake only Date so the "now" is fixed; timers/IO stay real.
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2030-12-11T03:00:00Z'));
+    vi.setSystemTime(new Date('2030-12-10T21:00:00Z')); // Dec 10 in both zones
 
     const { createHttpApp } = await import('../../src/http/http-server.js');
     const verifier: TokenVerifier = {
@@ -82,12 +82,13 @@ describe('request _meta timezone (E2E through the MCP app)', () => {
 
   it('uses the Chicago calendar day when openai/userLocation.timezone is set', async () => {
     const [e] = await callUpcoming({ 'openai/userLocation': { timezone: 'America/Chicago' } });
-    expect(e.date).toBe('12-31');
-    expect(e.daysUntil).toBe(21);
+    expect(e.date).toBe('12-30');
+    expect(e.daysUntil).toBe(20);
   });
 
   it('uses UTC without it', async () => {
     const [e] = await callUpcoming();
-    expect(e.date).toBe('01-01');
+    expect(e.date).toBe('12-31');
+    expect(e.daysUntil).toBe(21);
   });
 });

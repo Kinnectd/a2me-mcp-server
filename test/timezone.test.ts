@@ -52,6 +52,13 @@ describe('zone-aware dates', () => {
     expect(ymdInZone(start, 'America/Chicago').day).toBe(31);
     expect(ymdInZone(start).day).toBe(1);
   });
+  it('only the event crosses midnight: 20 days in Chicago, 21 in UTC', () => {
+    // now = 3 PM Dec 10 in Chicago and Dec 10 in UTC; the event is 7 PM Dec 30 Chicago = Dec 31 UTC.
+    const now = new Date('2026-12-10T21:00:00Z');
+    const start = new Date('2026-12-31T01:00:00Z');
+    expect(daysUntilDate(start, 'America/Chicago', now)).toBe(20);
+    expect(daysUntilDate(start, undefined, now)).toBe(21);
+  });
   it('birthday days-until in a US evening', () => {
     expect(daysUntilMonthDay('12-10', EVENING, 'America/Chicago')).toBe(0);
     expect(daysUntilMonthDay('12-10', EVENING)).toBe(364); // UTC thinks it is already Dec 11
@@ -79,7 +86,8 @@ describe('getUpcomingDates uses the request timezone', () => {
     vi.stubEnv('A2ME_USE_MOCK', 'false');
     vi.stubEnv('A2ME_API_URL', 'http://test.local/api');
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-11T03:00:00Z'));
+    // 3 PM Dec 10 in Chicago, still Dec 10 in UTC: only the event crosses midnight.
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
     vi.stubGlobal('fetch', async (url: string) => {
       const body = url.includes('/events')
         ? {
@@ -87,7 +95,7 @@ describe('getUpcomingDates uses the request timezone', () => {
               {
                 id: 'e1',
                 title: "New Year's Eve game night",
-                startTime: '2027-01-01T01:00:00Z',
+                startTime: '2026-12-31T01:00:00Z',
                 owner: { id: 'p1', username: 'j', fullName: 'J' },
               },
             ],
@@ -112,15 +120,43 @@ describe('getUpcomingDates uses the request timezone', () => {
     return ctx.run({ a2meToken: 'tok', timeZone }, () => client.getUpcomingDates('u', 60));
   }
 
-  it('shows 12-31 / 21 days in America/Chicago', async () => {
+  it('shows 12-30 / 20 days in America/Chicago', async () => {
     const [e] = await run('America/Chicago');
-    expect(e.date).toBe('12-31');
-    expect(e.daysUntil).toBe(21);
+    expect(e.date).toBe('12-30');
+    expect(e.daysUntil).toBe(20);
   });
   it('keeps UTC behaviour without a zone', async () => {
     const [e] = await run(undefined);
-    expect(e.date).toBe('01-01');
+    expect(e.date).toBe('12-31');
     expect(e.daysUntil).toBe(21);
+  });
+});
+
+describe('mock mode uses the request timezone too', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('A2ME_USE_MOCK', 'true');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(EVENING); // Dec 10 in Chicago, Dec 11 in UTC
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  async function run(timeZone?: string) {
+    const { A2MeApiClient } = await import('../src/client/a2me-api-client.js');
+    const { requestContext: ctx } = await import('../src/request-context.js');
+    const client = new A2MeApiClient('http://test.local/api', 'tok');
+    return ctx.run({ a2meToken: 'tok', timeZone }, () => client.getUpcomingDates('u', 400));
+  }
+
+  it('counts mock birthdays from the member day, one more than UTC on a US evening', async () => {
+    const chicago = await run('America/Chicago');
+    const utc = await run(undefined);
+    const bday = (list: typeof utc) => list.find((d) => d.type === 'birthday')!;
+    const c = chicago.find((d) => d.title === bday(utc).title)!;
+    expect(c.daysUntil).toBe(bday(utc).daysUntil + 1);
   });
 });
 

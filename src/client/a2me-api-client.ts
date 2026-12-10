@@ -587,7 +587,17 @@ export class A2MeApiClient {
 
   async getUpcomingDates(userId: string, daysAhead: number = 30): Promise<FamilyDate[]> {
     if (config.useMock) {
-      return getMockFamilyDates().filter((d) => d.daysUntil <= daysAhead);
+      // Mock birthdays and anniversaries are month-day: count them from the member's today, like
+      // the live path, so mock mode agrees with the zone-aware month filtering. The mock event is
+      // already relative ("in 14 days").
+      const mockTz = currentTimeZone();
+      const now = new Date();
+      return getMockFamilyDates()
+        .map((d) =>
+          d.type === 'event' ? d : { ...d, daysUntil: daysUntilMonthDay(d.date, now, mockTz) },
+        )
+        .filter((d) => d.daysUntil <= daysAhead)
+        .sort((a, b) => a.daysUntil - b.daysUntil);
     }
 
     const dates: FamilyDate[] = [];
