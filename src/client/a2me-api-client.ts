@@ -327,6 +327,23 @@ function maskEmail(email: string): string {
   return `${local.slice(0, 1)}***@***${tld}`;
 }
 
+const STREET_SUFFIX =
+  '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy)';
+const STREET_ADDRESS = new RegExp(`\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?`, 'i');
+
+/** Privacy: places are free text. When one contains a street address ("123 Main St, Denver"), drop
+ * the street part and keep what follows the first comma (city/state) if anything does; else null. */
+function redactPlace(place: string | null): string | null {
+  if (!place) return place;
+  if (!STREET_ADDRESS.test(place)) return place;
+  const rest = place
+    .split(',')
+    .slice(1)
+    .map((p) => p.trim())
+    .filter((p) => p && !/\d/.test(p.replace(/\b[A-Z]{2}\b/g, '')));
+  return rest.length > 0 ? rest.join(', ') : null;
+}
+
 function tripMemberName(m: ApiTripMemberDTO): string {
   return m.fullName || m.username || 'Family member';
 }
@@ -850,7 +867,7 @@ export class A2MeApiClient {
       stays: (itineraries ?? []).flatMap((it) =>
         (it.stays ?? []).map((st) => ({
           displayName: tripMemberName(it.member),
-          name: st.name,
+          name: redactPlace(st.name),
           lodgingType: st.lodgingType,
           status: st.status,
           checkIn: st.checkIn,
@@ -864,8 +881,8 @@ export class A2MeApiClient {
           status: sg.status,
           carrier: sg.carrier,
           serviceNumber: sg.serviceNumber,
-          from: sg.fromPlace,
-          to: sg.toPlace,
+          from: redactPlace(sg.fromPlace),
+          to: redactPlace(sg.toPlace),
           departAt: sg.departAt,
           arriveAt: sg.arriveAt,
           fromZone: sg.fromZone,

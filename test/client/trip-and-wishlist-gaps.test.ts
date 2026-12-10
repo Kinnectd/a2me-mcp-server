@@ -201,6 +201,68 @@ describe('A2MeApiClient.getTripOverview (live path)', () => {
   });
 });
 
+describe('trip place redaction', () => {
+  it('drops street addresses from leg endpoints and stay names but keeps city and airports', async () => {
+    vi.resetModules();
+    vi.stubEnv('A2ME_USE_MOCK', 'false');
+    const seg = (fromPlace: string, toPlace: string) => ({
+      mode: 'DRIVE',
+      status: 'PLANNED',
+      carrier: null,
+      serviceNumber: null,
+      fromPlace,
+      toPlace,
+      fromZone: null,
+      toZone: null,
+      departAt: null,
+      arriveAt: null,
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const path = String(url).replace('http://test.local/api', '');
+      const routes: Record<string, unknown> = {
+        '/trips/t1': {
+          id: 't1',
+          title: 'T',
+          description: null,
+          startDate: '2027-01-01',
+          endDate: '2027-01-02',
+          status: 'PLANNING',
+          locationName: null,
+          myRole: 'OWNER',
+        },
+        '/trips/t1/travel': [
+          {
+            member: member('c', 'Casey Miller'),
+            segments: [
+              seg('123 Example Street, Denver, CO', 'DEN'),
+              seg('45 Oak Ave', 'Breckenridge'),
+            ],
+            stays: [
+              {
+                lodgingType: 'RENTAL',
+                status: null,
+                name: '88 Ski Hill Road, Breckenridge',
+                checkIn: null,
+                checkOut: null,
+              },
+            ],
+          },
+        ],
+      };
+      return path in routes ? json(routes[path]) : new Response('{}', { status: 404 });
+    });
+    const { A2MeApiClient } = await import('../../src/client/a2me-api-client.js');
+    const o = await new A2MeApiClient('http://test.local/api', 'tok').getTripOverview('t1');
+    expect(o?.travelLegs.map((l) => [l.from, l.to])).toEqual([
+      ['Denver, CO', 'DEN'],
+      [null, 'Breckenridge'],
+    ]);
+    expect(o?.stays[0].name).toBe('Breckenridge');
+    expect(JSON.stringify(o)).not.toMatch(/Example Street|Oak Ave|Ski Hill/);
+    vi.unstubAllEnvs();
+  });
+});
+
 describe('toWishlistItems', () => {
   it('flags Most wanted (priority >= 4) items and passes price text through unchanged', async () => {
     const { toWishlistItems } = await import('../../src/client/a2me-api-client.js');
