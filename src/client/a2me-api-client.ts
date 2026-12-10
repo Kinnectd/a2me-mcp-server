@@ -109,6 +109,44 @@ interface ApiTripDTO {
   status: string;
   locationName: string | null;
   myRole: string | null;
+  participantCount?: number | null;
+}
+
+/** GET /trips/{id}/travel (TripItineraryDTO). Street addresses/urls/notes are deliberately not read. */
+interface ApiTripItineraryDTO {
+  member: ApiTripMemberDTO;
+  segments: {
+    mode: string;
+    status: string;
+    carrier: string | null;
+    serviceNumber: string | null;
+    fromPlace: string | null;
+    fromZone: string | null;
+    toPlace: string | null;
+    toZone: string | null;
+    departAt: string | null;
+    arriveAt: string | null;
+  }[];
+  stays: {
+    lodgingType: string;
+    status: string | null;
+    name: string | null;
+    checkIn: string | null;
+    checkOut: string | null;
+  }[];
+}
+
+/** GET /trips/{id}/activities (TripActivityDTO). */
+interface ApiTripActivityDTO {
+  title: string;
+  startsAt: string | null;
+  zone: string | null;
+  note: string | null;
+  createdBy: ApiTripMemberDTO;
+  goingCount: number;
+  maybeCount: number;
+  cantCount: number;
+  attendees?: { member: ApiTripMemberDTO; status: string }[];
 }
 
 interface ApiTripRosterDTO {
@@ -189,6 +227,8 @@ export interface ApiWishlistDetailDTO {
     description: string | null;
     url: string | null;
     priceEstimate: string | null;
+    /** 0-5; the web app's "Most wanted" checkbox saves 5 and treats >= 4 as most wanted. */
+    priority?: number;
     isPurchased?: boolean;
     remainingQuantity?: number;
     notes: string | null;
@@ -210,6 +250,7 @@ export function toWishlistItems(
     note: i.description ?? i.notes,
     url: i.url,
     priceEstimate: i.priceEstimate,
+    mostWanted: (i.priority ?? 0) >= 4,
     ...(showClaimState ? { isPurchased: i.isPurchased === true || i.remainingQuantity === 0 } : {}),
   }));
 }
@@ -744,10 +785,12 @@ export class A2MeApiClient {
     }
     const trip = await this.getOptional<ApiTripDTO>(`/trips/${tripId}`, { forbiddenAsNull: false });
     if (!trip) return null;
-    const [roster, travel, events] = await Promise.all([
+    const [roster, travel, events, itineraries, activities] = await Promise.all([
       this.getOptional<ApiTripRosterDTO>(`/trips/${tripId}/roster`),
       this.getOptional<ApiTripTravelDetailDTO[]>(`/trips/${tripId}/travel-details`),
       this.getOptional<ApiEventDTO[]>(`/trips/${tripId}/events`),
+      this.getOptional<ApiTripItineraryDTO[]>(`/trips/${tripId}/travel`),
+      this.getOptional<ApiTripActivityDTO[]>(`/trips/${tripId}/activities`),
     ]);
 
     const toLeg = (
@@ -772,6 +815,7 @@ export class A2MeApiClient {
         endDate: trip.endDate,
         status: trip.status,
         myRole: trip.myRole,
+        participantCount: trip.participantCount ?? null,
       },
       roster: (roster?.participants ?? []).map((p) => ({
         displayName: tripMemberName(p.member),
@@ -803,6 +847,47 @@ export class A2MeApiClient {
         lodging: d.lodgingName,
         notes: d.notes,
       })),
+      stays: (itineraries ?? []).flatMap((it) =>
+        (it.stays ?? []).map((st) => ({
+          displayName: tripMemberName(it.member),
+          name: st.name,
+          lodgingType: st.lodgingType,
+          status: st.status,
+          checkIn: st.checkIn,
+          checkOut: st.checkOut,
+        })),
+      ),
+      travelLegs: (itineraries ?? []).flatMap((it) =>
+        (it.segments ?? []).map((sg) => ({
+          displayName: tripMemberName(it.member),
+          mode: sg.mode,
+          status: sg.status,
+          carrier: sg.carrier,
+          serviceNumber: sg.serviceNumber,
+          from: sg.fromPlace,
+          to: sg.toPlace,
+          departAt: sg.departAt,
+          arriveAt: sg.arriveAt,
+          fromZone: sg.fromZone,
+          toZone: sg.toZone,
+        })),
+      ),
+      activities: (activities ?? [])
+        .map((a) => ({
+          title: a.title,
+          startsAt: a.startsAt,
+          zone: a.zone,
+          note: a.note,
+          createdBy: tripMemberName(a.createdBy),
+          going: a.goingCount,
+          maybe: a.maybeCount,
+          cantGo: a.cantCount,
+          attendees: (a.attendees ?? []).map((x) => ({
+            displayName: tripMemberName(x.member),
+            status: x.status,
+          })),
+        }))
+        .sort((a, b) => (a.startsAt ?? '\uffff').localeCompare(b.startsAt ?? '\uffff')),
       itinerary: (events ?? [])
         .map((e) => ({
           title: e.title,

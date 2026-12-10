@@ -1,0 +1,230 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const member = (id: string, name: string) => ({
+  userId: id,
+  firstName: name.split(' ')[0],
+  lastName: null,
+  fullName: name,
+  username: id,
+  avatarUrl: null,
+});
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+describe('A2MeApiClient.getTripOverview (live path)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('A2ME_USE_MOCK', 'false');
+    vi.stubEnv('A2ME_API_URL', 'http://test.local/api');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  function stubTrip(routes: Record<string, unknown>) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const path = url.replace('http://test.local/api', '');
+      if (path in routes) return json(routes[path]);
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  const trip = {
+    id: 't1',
+    title: 'Miller Ski Weekend',
+    description: null,
+    startDate: '2027-01-22',
+    endDate: '2027-01-25',
+    status: 'PLANNING',
+    locationName: 'Breckenridge',
+    myRole: 'OWNER',
+    participantCount: 2,
+  };
+
+  it('includes stays, legs and shared activities without addresses, links or notes on stays', async () => {
+    stubTrip({
+      '/trips/t1': trip,
+      '/trips/t1/roster': {
+        participants: [
+          { member: member('c', 'Casey Miller'), role: 'OWNER', rsvpStatus: 'ATTENDING' },
+          { member: member('j', 'Jordan Alex Miller'), role: 'GUEST', rsvpStatus: 'INVITED' },
+        ],
+        pendingInvites: [],
+      },
+      '/trips/t1/travel-details': [],
+      '/trips/t1/events': [],
+      '/trips/t1/travel': [
+        {
+          member: member('c', 'Casey Miller'),
+          segments: [
+            {
+              mode: 'DRIVE',
+              status: 'PLANNED',
+              carrier: null,
+              serviceNumber: null,
+              fromPlace: 'Denver',
+              toPlace: 'Breckenridge',
+              fromZone: 'America/Denver',
+              toZone: 'America/Denver',
+              departAt: '2027-01-22T16:00:00Z',
+              arriveAt: null,
+              note: 'confirmation ABC123',
+            },
+          ],
+          stays: [
+            {
+              lodgingType: 'RENTAL',
+              status: 'BOOKED',
+              name: 'Slopeside cabin on Ski Hill Road',
+              checkIn: '2027-01-22',
+              checkOut: '2027-01-25',
+              url: 'https://airbnb.example/rooms/1',
+              note: 'door code 1234',
+            },
+          ],
+        },
+      ],
+      '/trips/t1/activities': [
+        {
+          title: 'Family dinner at the lodge',
+          startsAt: '2027-01-23T18:30:00Z',
+          zone: 'America/Denver',
+          note: 'Reservation under Miller',
+          createdBy: member('c', 'Casey Miller'),
+          goingCount: 1,
+          maybeCount: 0,
+          cantCount: 0,
+          attendees: [{ member: member('c', 'Casey Miller'), status: 'GOING' }],
+        },
+        {
+          title: 'Ski lesson for Tommy',
+          startsAt: '2027-01-23T09:00:00Z',
+          zone: 'America/Denver',
+          note: null,
+          createdBy: member('c', 'Casey Miller'),
+          goingCount: 0,
+          maybeCount: 0,
+          cantCount: 0,
+          attendees: [],
+        },
+      ],
+    });
+    const { A2MeApiClient } = await import('../../src/client/a2me-api-client.js');
+    const overview = await new A2MeApiClient('http://test.local/api', 'tok').getTripOverview('t1');
+
+    expect(overview?.stays).toEqual([
+      {
+        displayName: 'Casey Miller',
+        name: 'Slopeside cabin on Ski Hill Road',
+        lodgingType: 'RENTAL',
+        status: 'BOOKED',
+        checkIn: '2027-01-22',
+        checkOut: '2027-01-25',
+      },
+    ]);
+    expect(overview?.travelLegs[0]).toMatchObject({
+      mode: 'DRIVE',
+      from: 'Denver',
+      to: 'Breckenridge',
+    });
+    // sorted by start time
+    expect(overview?.activities.map((a) => a.title)).toEqual([
+      'Ski lesson for Tommy',
+      'Family dinner at the lodge',
+    ]);
+    expect(overview?.activities[1].note).toBe('Reservation under Miller');
+    const serialized = JSON.stringify(overview);
+    expect(serialized).not.toContain('airbnb');
+    expect(serialized).not.toContain('door code');
+    expect(serialized).not.toContain('ABC123');
+  });
+
+  it('still returns legacy travel details and empty new sections when the new endpoints fail', async () => {
+    stubTrip({
+      '/trips/t1': trip,
+      '/trips/t1/roster': { participants: [], pendingInvites: [] },
+      '/trips/t1/travel-details': [
+        {
+          member: member('c', 'Casey Miller'),
+          arrivalFlightNumber: 'UA1',
+          arrivalAirline: 'United',
+          arrivalOrigin: 'DEN',
+          arrivalDestination: 'EGE',
+          arrivalDepartsAt: null,
+          arrivalArrivesAt: null,
+          departureFlightNumber: null,
+          departureAirline: null,
+          departureOrigin: null,
+          departureDestination: null,
+          departureDepartsAt: null,
+          departureArrivesAt: null,
+          lodgingName: 'Old lodge',
+          notes: null,
+        },
+      ],
+      '/trips/t1/events': [],
+    });
+    const { A2MeApiClient } = await import('../../src/client/a2me-api-client.js');
+    const overview = await new A2MeApiClient('http://test.local/api', 'tok').getTripOverview('t1');
+    expect(overview?.travelDetails[0].lodging).toBe('Old lodge');
+    expect(overview?.stays).toEqual([]);
+    expect(overview?.activities).toEqual([]);
+  });
+
+  it('lists every participant the API returns, including managed children, with RSVP state', async () => {
+    stubTrip({
+      '/trips/t1': trip,
+      '/trips/t1/roster': {
+        participants: [
+          { member: member('c', 'Casey Miller'), role: 'OWNER', rsvpStatus: 'ATTENDING' },
+          { member: member('s', 'Sofia Elena Miller'), role: 'GUEST', rsvpStatus: 'INVITED' },
+          { member: member('t', 'Tommy Miller'), role: 'GUEST', rsvpStatus: 'INVITED' },
+        ],
+        pendingInvites: [],
+      },
+    });
+    const { A2MeApiClient } = await import('../../src/client/a2me-api-client.js');
+    const overview = await new A2MeApiClient('http://test.local/api', 'tok').getTripOverview('t1');
+    expect(overview?.roster.map((r) => [r.displayName, r.rsvpStatus])).toEqual([
+      ['Casey Miller', 'ATTENDING'],
+      ['Sofia Elena Miller', 'INVITED'],
+      ['Tommy Miller', 'INVITED'],
+    ]);
+    expect(overview?.trip.participantCount).toBe(2);
+  });
+});
+
+describe('toWishlistItems', () => {
+  it('flags Most wanted (priority >= 4) items and passes price text through unchanged', async () => {
+    const { toWishlistItems } = await import('../../src/client/a2me-api-client.js');
+    const base = { description: null, url: null, notes: null };
+    const items = toWishlistItems(
+      {
+        view: 'GIVER',
+        title: 'Ski',
+        description: null,
+        items: [
+          {
+            ...base,
+            name: 'Waterproof ski gloves',
+            priceEstimate: '40',
+            priority: 5,
+            remainingQuantity: 1,
+          },
+          { ...base, name: 'Goggles', priceEstimate: '$80', priority: 2, remainingQuantity: 1 },
+          { ...base, name: 'Legacy', priceEstimate: null },
+        ],
+      },
+      false,
+    );
+    expect(items.map((i) => i.mostWanted)).toEqual([true, false, false]);
+    expect(items[0].priceEstimate).toBe('40');
+  });
+});

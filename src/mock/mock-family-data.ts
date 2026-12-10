@@ -390,6 +390,9 @@ export function getMockTripOverview(tripId: string): TripOverview | null {
       ],
       pendingInvites: [],
       travelDetails: [],
+      stays: [],
+      travelLegs: [],
+      activities: [],
       itinerary: [],
     };
   }
@@ -432,6 +435,47 @@ export function getMockTripOverview(tripId: string): TripOverview | null {
         departure: null,
         lodging: 'Tahoe Pines Cabin #2',
         notes: 'Driving up with Alex and Max.',
+      },
+    ],
+    stays: [
+      {
+        displayName: 'Alex Walker',
+        name: 'Tahoe Pines Cabin #4',
+        lodgingType: 'RENTAL',
+        status: 'BOOKED',
+        checkIn: isoDateInDays(30),
+        checkOut: isoDateInDays(34),
+      },
+    ],
+    travelLegs: [
+      {
+        displayName: 'Sarah Walker',
+        mode: 'FLIGHT',
+        status: 'BOOKED',
+        carrier: 'United',
+        serviceNumber: 'UA512',
+        from: 'DEN',
+        to: 'RNO',
+        departAt: isoInDays(30, 8),
+        arriveAt: isoInDays(30, 10),
+        fromZone: 'America/Denver',
+        toZone: 'America/Los_Angeles',
+      },
+    ],
+    activities: [
+      {
+        title: 'Sunset kayak',
+        startsAt: isoInDays(32, 18),
+        zone: 'America/Los_Angeles',
+        note: 'Bring layers.',
+        createdBy: 'Alex Walker',
+        going: 3,
+        maybe: 1,
+        cantGo: 0,
+        attendees: [
+          { displayName: 'Alex Walker', status: 'GOING' },
+          { displayName: 'Sarah Walker', status: 'GOING' },
+        ],
       },
     ],
     itinerary: [
@@ -539,6 +583,7 @@ export function getMockWishlists(personId: string): WishlistSummary[] {
             note: 'Prefers warm tones',
             url: 'https://example.com/watercolor-kit',
             priceEstimate: '$45',
+            mostWanted: true,
             isPurchased: false,
           },
           {
@@ -546,6 +591,7 @@ export function getMockWishlists(personId: string): WishlistSummary[] {
             note: 'Size M',
             url: null,
             priceEstimate: '$120',
+            mostWanted: false,
             isPurchased: false,
           },
           {
@@ -553,6 +599,7 @@ export function getMockWishlists(personId: string): WishlistSummary[] {
             note: null,
             url: null,
             priceEstimate: '$35',
+            mostWanted: false,
             isPurchased: true,
           },
         ],
@@ -570,6 +617,7 @@ export function getMockWishlists(personId: string): WishlistSummary[] {
             note: 'He already has the pocket edition',
             url: null,
             priceEstimate: '$25',
+            mostWanted: false,
             isPurchased: false,
           },
         ],
