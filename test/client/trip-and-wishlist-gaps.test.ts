@@ -273,6 +273,13 @@ describe('free-text redaction helpers', () => {
     expect(redactPlace(null)).toBeNull();
   });
 
+  it('does not mangle ordinary words that end in a street suffix', async () => {
+    const { redactText } = await import('../../src/client/a2me-api-client.js');
+    expect(redactText('Breakfast 10:00 on August 12. Bring layers.')).toBe(
+      'Breakfast 10:00 on August 12. Bring layers.',
+    );
+  });
+
   it('scrubs addresses, phones and emails from activity notes', async () => {
     const { redactText } = await import('../../src/client/a2me-api-client.js');
     const out = redactText(

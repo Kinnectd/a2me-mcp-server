@@ -331,7 +331,7 @@ const STREET_SUFFIX =
   '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy|terrace|ter|terr|square|sq|alley|row|rue|calle|via|strasse|straße|str)';
 /** "123 Main St" (number first) or "Hauptstraße 12" (name, suffix, number). */
 const STREET_ADDRESS = new RegExp(
-  `\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?|\\b[\\p{L}.'-]*${STREET_SUFFIX}\\.?\\s+\\d+[a-z]?\\b`,
+  `\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?|\\b(?:[\\p{L}'-]*stra(?:ß|ss)e|[\\p{L}'.-]+\\s+${STREET_SUFFIX})\\.?\\s+\\d+[a-z]?\\b`,
   'iu',
 );
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
