@@ -95,7 +95,7 @@ export async function getTripOverview(input: z.infer<typeof getTripOverviewSchem
 export const getTripOverviewToolDefinition = {
   name: 'get_trip_overview',
   description:
-    "Everything about a family trip in one view: dates, destination, who's coming (with RSVP and pending invites), each person's travel details (flights and lodging — e.g. 'when does Marcia land'), and the itinerary of linked events. Omit tripName to use the single upcoming trip.",
+    "Everything about a family trip in one view: dates, destination, who's coming (with RSVP and pending invites), each person's travel plans from the trip's travel page (legs such as flights, and booked lodging stays with dates), shared trip activities (title, time, notes, who is going), legacy flight/lodging details, and the itinerary of linked events. Street addresses, booking links and confirmation codes are never included. The roster lists everyone the A2Me API has on the trip with their RSVP (INVITED = awaiting reply). Omit tripName to use the single upcoming trip.",
   inputSchema: {
     type: 'object' as const,
     properties: {
