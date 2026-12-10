@@ -80,6 +80,48 @@ export function widgetToolMeta(w: WidgetDef): Record<string, unknown> {
   };
 }
 
+/**
+ * Origin the widget bundle and styles are served from (this server's public URL).
+ * ChatGPT sandboxes widget iframes with a CSP that blocks every external origin the
+ * resource does not declare, so without this the template loads but its script and
+ * stylesheet are refused and ChatGPT shows an empty card.
+ */
+export function widgetAssetOrigin(): string {
+  return new URL(config.mcpPublicUrl).origin;
+}
+
+/**
+ * Every origin a widget may load from: this server (bundle + styles) plus the media
+ * origins member photos are served from. Normalised to bare origins and de-duplicated.
+ */
+export function widgetResourceDomains(): string[] {
+  const origins = [widgetAssetOrigin()];
+  for (const o of config.widgetImageOrigins) {
+    try {
+      origins.push(new URL(o).origin);
+    } catch {
+      // Ignore a malformed entry rather than failing every widget.
+    }
+  }
+  return [...new Set(origins)];
+}
+
+/**
+ * Resource-level `_meta` for a widget template: the tool linkage plus the CSP
+ * allowlist. Widgets only render `window.openai.toolOutput`, so they need no network
+ * access (`connect_domains` stays empty); they load their own bundle and member photos.
+ * `openai/widgetCSP` is the Apps SDK key; `ui.csp` is the MCP Apps equivalent.
+ */
+export function widgetResourceMeta(w: WidgetDef): Record<string, unknown> {
+  const resourceDomains = widgetResourceDomains();
+  return {
+    ...widgetToolMeta(w),
+    'openai/widgetCSP': { connect_domains: [], resource_domains: resourceDomains },
+    'openai/widgetDescription': w.title,
+    ui: { csp: { connectDomains: [], resourceDomains } },
+  };
+}
+
 /** The MIME type ChatGPT expects for renderable Apps SDK widget markup. */
 export const WIDGET_MIME_TYPE = 'text/html+skybridge';
 

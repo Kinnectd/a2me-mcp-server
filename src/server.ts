@@ -25,6 +25,7 @@ import {
   widgetForTool,
   widgetHtml,
   widgetToolMeta,
+  widgetResourceMeta,
   WIDGET_MIME_TYPE,
 } from './widgets/registry.js';
 import { registerPrompts } from './prompts/index.js';
@@ -428,14 +429,14 @@ export function createServer(): McpServer {
     server.registerResource(
       w.asset,
       w.templateUri,
-      { title: w.title, mimeType: WIDGET_MIME_TYPE, _meta: widgetToolMeta(w) },
+      { title: w.title, mimeType: WIDGET_MIME_TYPE, _meta: widgetResourceMeta(w) },
       async () => ({
         contents: [
           {
             uri: w.templateUri,
             mimeType: WIDGET_MIME_TYPE,
             text: widgetHtml(w),
-            _meta: widgetToolMeta(w),
+            _meta: widgetResourceMeta(w),
           },
         ],
       }),
