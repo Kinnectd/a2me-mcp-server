@@ -228,3 +228,22 @@ describe('toWishlistItems', () => {
     expect(items[0].priceEstimate).toBe('40');
   });
 });
+
+describe('server tool registration', () => {
+  it('advertises the full trip and wishlist descriptions via tools/list', async () => {
+    vi.resetModules();
+    const { createServer } = await import('../../src/server.js');
+    const { getTripOverviewToolDefinition } = await import('../../src/tools/get-trip-overview.js');
+    const { getPersonWishlistToolDefinition } =
+      await import('../../src/tools/get-person-wishlist.js');
+    const registered = (
+      createServer() as unknown as { _registeredTools: Record<string, { description?: string }> }
+    )._registeredTools;
+    expect(registered['get_trip_overview'].description).toBe(
+      getTripOverviewToolDefinition.description,
+    );
+    expect(registered['get_person_wishlist'].description).toBe(
+      getPersonWishlistToolDefinition.description,
+    );
+  });
+});
