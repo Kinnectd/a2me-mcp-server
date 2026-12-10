@@ -328,20 +328,36 @@ function maskEmail(email: string): string {
 }
 
 const STREET_SUFFIX =
-  '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy)';
-const STREET_ADDRESS = new RegExp(`\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?`, 'i');
+  '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy|terrace|ter|terr|square|sq|alley|row|rue|calle|via|strasse|straße|str)';
+/** "123 Main St" (number first) or "Hauptstraße 12" (name, suffix, number). */
+const STREET_ADDRESS = new RegExp(
+  `\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?|\\b[\\p{L}.'-]*${STREET_SUFFIX}\\.?\\s+\\d+[a-z]?\\b`,
+  'iu',
+);
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
 
-/** Privacy: places are free text. When one contains a street address ("123 Main St, Denver"), drop
- * the street part and keep what follows the first comma (city/state) if anything does; else null. */
-function redactPlace(place: string | null): string | null {
+/** Privacy: places are free text. When one looks like a street address (or has several
+ * comma-separated parts and a digit), drop the parts that contain digits or a street and keep what
+ * remains (city/state); null when nothing is left. Airport codes and plain names pass unchanged. */
+export function redactPlace(place: string | null): string | null {
   if (!place) return place;
-  if (!STREET_ADDRESS.test(place)) return place;
+  const hasStreet = STREET_ADDRESS.test(place);
+  if (!hasStreet && !(place.includes(',') && /\d/.test(place))) return place;
   const rest = place
     .split(',')
-    .slice(1)
     .map((p) => p.trim())
-    .filter((p) => p && !/\d/.test(p.replace(/\b[A-Z]{2}\b/g, '')));
+    .filter((p) => p && !/\d/.test(p.replace(/\b[A-Z]{2}\b/g, '')) && !STREET_ADDRESS.test(p));
   return rest.length > 0 ? rest.join(', ') : null;
+}
+
+/** Privacy: scrub emails, phone numbers and street addresses out of free-text notes. */
+export function redactText(text: string | null): string | null {
+  if (!text) return text;
+  return text
+    .replace(EMAIL, '[redacted]')
+    .replace(PHONE, '[redacted]')
+    .replace(new RegExp(STREET_ADDRESS.source, 'giu'), '[redacted]');
 }
 
 function tripMemberName(m: ApiTripMemberDTO): string {
@@ -894,7 +910,7 @@ export class A2MeApiClient {
           title: a.title,
           startsAt: a.startsAt,
           zone: a.zone,
-          note: a.note,
+          note: redactText(a.note),
           createdBy: tripMemberName(a.createdBy),
           going: a.goingCount,
           maybe: a.maybeCount,

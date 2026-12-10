@@ -263,6 +263,25 @@ describe('trip place redaction', () => {
   });
 });
 
+describe('free-text redaction helpers', () => {
+  it('redacts international and suffix-variant street addresses from places', async () => {
+    const { redactPlace } = await import('../../src/client/a2me-api-client.js');
+    expect(redactPlace('123 Example Terrace, Denver, CO')).toBe('Denver, CO');
+    expect(redactPlace('Hauptstraße 12, Berlin')).toBe('Berlin');
+    expect(redactPlace('Tahoe Pines Cabin #4')).toBe('Tahoe Pines Cabin #4');
+    expect(redactPlace('DEN')).toBe('DEN');
+    expect(redactPlace(null)).toBeNull();
+  });
+
+  it('scrubs addresses, phones and emails from activity notes', async () => {
+    const { redactText } = await import('../../src/client/a2me-api-client.js');
+    const out = redactText(
+      'Meet at 123 Example Street; call +1-202-555-0147 or a@b.com. Bring layers.',
+    );
+    expect(out).toBe('Meet at [redacted]; call [redacted] or [redacted]. Bring layers.');
+  });
+});
+
 describe('toWishlistItems', () => {
   it('flags Most wanted (priority >= 4) items and passes price text through unchanged', async () => {
     const { toWishlistItems } = await import('../../src/client/a2me-api-client.js');
