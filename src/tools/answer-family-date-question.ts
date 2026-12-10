@@ -1,3 +1,4 @@
+import { currentTimeZone, ymdInZone } from '../timezone.js';
 import { z } from 'zod';
 import { requireAuth } from '../auth/auth-context.js';
 import { A2MeApiClient } from '../client/a2me-api-client.js';
@@ -214,7 +215,7 @@ export async function answerFamilyDateQuestion(
   // Time window ("this week", "next month", ...). Dates are month-day; daysUntil is from today.
   const now = new Date();
   const monthOf = (d: { date: string }) => parseInt(d.date.slice(0, 2), 10);
-  const thisMonth = now.getUTCMonth() + 1;
+  const thisMonth = ymdInZone(now, currentTimeZone()).month;
   const nextMonth = (thisMonth % 12) + 1;
   let window: string | null = null;
   if (/\bthis week\b/.test(question)) {
