@@ -32,6 +32,7 @@ import {
 } from '../mock/mock-family-data.js';
 import { config } from '../config.js';
 import { requestContext } from '../request-context.js';
+import { currentTimeZone, ymdInZone } from '../timezone.js';
 
 // --- Subset of the kinnectd-api response shapes we consume (see ROADMAP.md tool→endpoint map). ---
 // Only the fields the tools actually use are declared; everything sensitive (email, phoneNumber,
@@ -273,15 +274,11 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** UTC midnight (epoch ms) of a date — strips time-of-day so day math is stable across timezones. */
-function utcDayStart(d: Date): number {
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
 /** Privacy: render a date as month-day only (never the year). UTC so an ISO instant near midnight
  * doesn't shift a day with the server's local offset. */
-function monthDayOf(d: Date): string {
-  return `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+function monthDayOf(d: Date, tz?: string): string {
+  const { month, day } = ymdInZone(d, tz);
+  return `${pad2(month)}-${pad2(day)}`;
 }
 
 /** Whole days from today until the next occurrence of a recurring MM-DD (today → 0, never ~365).
@@ -300,17 +297,22 @@ function occurrenceInYear(year: number, month: number, day: number): number {
   return Date.UTC(year, month - 1, celebratedDay);
 }
 
-export function daysUntilMonthDay(monthDay: string, now: Date = new Date()): number {
-  const today = utcDayStart(now);
+export function daysUntilMonthDay(monthDay: string, now: Date = new Date(), tz?: string): number {
+  const t = ymdInZone(now, tz);
+  const today = Date.UTC(t.year, t.month - 1, t.day);
   const [month, day] = monthDay.split('-').map(Number);
-  let target = occurrenceInYear(now.getUTCFullYear(), month, day);
-  if (target < today) target = occurrenceInYear(now.getUTCFullYear() + 1, month, day);
+  let target = occurrenceInYear(t.year, month, day);
+  if (target < today) target = occurrenceInYear(t.year + 1, month, day);
   return Math.round((target - today) / MS_PER_DAY);
 }
 
 /** Whole days from today (UTC date-only) until a concrete date — later-today → 0, not 1. */
-function daysUntilDate(target: Date): number {
-  return Math.round((utcDayStart(target) - utcDayStart(new Date())) / MS_PER_DAY);
+export function daysUntilDate(target: Date, tz?: string, now: Date = new Date()): number {
+  const a = ymdInZone(target, tz);
+  const b = ymdInZone(now, tz);
+  return Math.round(
+    (Date.UTC(a.year, a.month - 1, a.day) - Date.UTC(b.year, b.month - 1, b.day)) / MS_PER_DAY,
+  );
 }
 
 function displayNameOf(u: ApiUserDTO): string {
@@ -585,10 +587,22 @@ export class A2MeApiClient {
 
   async getUpcomingDates(userId: string, daysAhead: number = 30): Promise<FamilyDate[]> {
     if (config.useMock) {
-      return getMockFamilyDates().filter((d) => d.daysUntil <= daysAhead);
+      // Mock birthdays and anniversaries are month-day: count them from the member's today, like
+      // the live path, so mock mode agrees with the zone-aware month filtering. The mock event is
+      // already relative ("in 14 days").
+      const mockTz = currentTimeZone();
+      const now = new Date();
+      return getMockFamilyDates()
+        .map((d) =>
+          d.type === 'event' ? d : { ...d, daysUntil: daysUntilMonthDay(d.date, now, mockTz) },
+        )
+        .filter((d) => d.daysUntil <= daysAhead)
+        .sort((a, b) => a.daysUntil - b.daysUntil);
     }
 
     const dates: FamilyDate[] = [];
+    // Member's timezone for "today" and event dates (undefined = UTC).
+    const tz = currentTimeZone();
 
     // Birthdays derived from the family list (month-day only). Anniversaries aren't exposed by the
     // read-only endpoints, so they're omitted from the live result (vs. the mock).
@@ -602,7 +616,7 @@ export class A2MeApiClient {
         title: `${m.displayName}'s Birthday`,
         relatedPersonIds: [m.personId],
         relationshipLabels: [m.relationshipLabel],
-        daysUntil: daysUntilMonthDay(m.birthdayMonthDay),
+        daysUntil: daysUntilMonthDay(m.birthdayMonthDay, new Date(), tz),
       });
     }
 
@@ -614,12 +628,12 @@ export class A2MeApiClient {
       const guestIds = (e.guests ?? []).map((g) => g.user.id);
       const coHostIds = (e.coHosts ?? []).map((u) => u.id);
       dates.push({
-        date: monthDayOf(start),
+        date: monthDayOf(start, tz),
         type: 'event',
         title: e.title,
         relatedPersonIds: [...new Set([e.owner.id, ...coHostIds, ...guestIds])],
         relationshipLabels: [],
-        daysUntil: daysUntilDate(start),
+        daysUntil: daysUntilDate(start, tz),
       });
     }
 
@@ -756,14 +770,20 @@ export class A2MeApiClient {
    * 403 is null only when `forbiddenAsNull` (sub-resources where partial data is fine);
    * primary lookups pass false so a permission denial surfaces as ApiHttpError instead of
    * masquerading as empty data (e.g. "wishlist is empty" when the server actually said no). */
-  private async getOptional<T>(path: string, opts: { forbiddenAsNull?: boolean } = {}): Promise<T | null> {
+  private async getOptional<T>(
+    path: string,
+    opts: { forbiddenAsNull?: boolean } = {},
+  ): Promise<T | null> {
     const { forbiddenAsNull = true } = opts;
     try {
       return await this.get<T>(path);
     } catch (err) {
       // "No A2Me account for this sign-in" is not an absence of data: always surface it.
       if (err instanceof ApiHttpError && err.code === NO_ACCOUNT_CODE) throw err;
-      if (err instanceof ApiHttpError && (err.status === 404 || (forbiddenAsNull && err.status === 403))) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 404 || (forbiddenAsNull && err.status === 403))
+      ) {
         return null;
       }
       throw err;
@@ -956,7 +976,9 @@ export class A2MeApiClient {
       return { subjectName, kind: 'answers', chapters: [], answers, progressSummary: null };
     }
 
-    const story = await this.getOptional<ApiLifeStoryDTO>(`/story/${personId}/life-story`, { forbiddenAsNull: false });
+    const story = await this.getOptional<ApiLifeStoryDTO>(`/story/${personId}/life-story`, {
+      forbiddenAsNull: false,
+    });
     if (story && story.chapters.length > 0) {
       const p = story.progress;
       return {
@@ -1039,9 +1061,15 @@ export class A2MeApiClient {
       const mock = getMockWishlists(personId);
       if (viewerUserId !== personId) return mock;
       // Own lists: never any claim state, mock or live.
-      return mock.map((w) => ({ ...w, items: w.items.map(({ isPurchased: _omit, ...rest }) => rest) }));
+      return mock.map((w) => ({
+        ...w,
+        items: w.items.map(({ isPurchased: _omit, ...rest }) => rest),
+      }));
     }
-    const lists = (await this.getOptional<ApiWishlistDTO[]>(`/wishlists/users/${personId}`, { forbiddenAsNull: false })) ?? [];
+    const lists =
+      (await this.getOptional<ApiWishlistDTO[]>(`/wishlists/users/${personId}`, {
+        forbiddenAsNull: false,
+      })) ?? [];
     const results: WishlistSummary[] = [];
     for (const list of lists.slice(0, 3)) {
       const detail = await this.getOptional<ApiWishlistDetailDTO>(`/wishlists/${list.id}`);
