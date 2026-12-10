@@ -85,6 +85,31 @@ describe('FamilyMembers widget', () => {
     expect(text).toContain('Sarah Walker');
     expect(text).toContain('sister');
   });
+
+  it('falls back to initials when a member photo fails to load', () => {
+    setToolOutput({
+      familyMembers: [
+        {
+          personId: 'p1',
+          displayName: 'Sarah Walker',
+          relationshipLabel: 'sister',
+          birthdayMonthDay: null,
+          profilePhotoUrl: 'https://photos.example.com/broken.jpg',
+          isManagedAccount: false,
+          isLegacyAccount: false,
+        },
+      ],
+      totalCount: 1,
+    });
+    render(<FamilyMembers />);
+    const img = document.querySelector('.a2me-avatar img');
+    expect(img).not.toBeNull();
+    act(() => {
+      img!.dispatchEvent(new Event('error'));
+    });
+    expect(document.querySelector('.a2me-avatar img')).toBeNull();
+    expect(document.querySelector('.a2me-avatar')?.textContent).toBe('SW');
+  });
 });
 
 describe('PersonProfile widget', () => {

@@ -4,6 +4,7 @@ import {
   widgetAssetOrigin,
   widgetHtml,
   widgetResourceMeta,
+  widgetResourceDomains,
 } from '../../src/widgets/registry.js';
 
 // ChatGPT renders a widget template inside a sandboxed iframe whose CSP refuses any origin
@@ -25,6 +26,21 @@ describe('widget resource CSP', () => {
     }
     expect(meta['openai/widgetCSP'].connect_domains).toEqual([]);
     expect(meta['openai/outputTemplate']).toBe(w.templateUri);
+  });
+
+  it('allows the media origins member photos are served from', () => {
+    for (const w of WIDGETS) {
+      const meta = widgetResourceMeta(w) as {
+        'openai/widgetCSP': { resource_domains: string[] };
+        ui: { csp: { resourceDomains: string[] } };
+      };
+      for (const photo of ['https://cdn.a2me.app/u/1.jpg', 'https://storage.googleapis.com/bucket/a.jpg']) {
+        const origin = new URL(photo).origin;
+        expect(meta['openai/widgetCSP'].resource_domains).toContain(origin);
+        expect(meta.ui.csp.resourceDomains).toContain(origin);
+      }
+    }
+    expect(new Set(widgetResourceDomains()).size).toBe(widgetResourceDomains().length);
   });
 
   it('declares a bare origin, not a path', () => {

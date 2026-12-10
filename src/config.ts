@@ -40,6 +40,16 @@ export const config = {
   // /.well-known/openai-apps-challenge (route 404s when unset). Public by design —
   // OpenAI fetches it unauthenticated to prove we control the MCP hostname.
   openaiAppsChallengeToken: process.env.OPENAI_APPS_CHALLENGE_TOKEN || '',
+  // Origins widget cards may load member photos from (avatars in the family-members card).
+  // ChatGPT's widget sandbox blocks any image origin the template resource does not declare.
+  // Comma-separated; defaults cover the prod and dev media CDNs and signed GCS URLs.
+  widgetImageOrigins: (
+    process.env.MCP_WIDGET_IMAGE_ORIGINS ||
+    'https://cdn.a2me.app,https://cdn-dev.a2me.app,https://storage.googleapis.com'
+  )
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
   serverName: 'a2me-family-context',
   serverVersion: '0.1.0',
 };
