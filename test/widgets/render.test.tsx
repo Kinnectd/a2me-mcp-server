@@ -110,6 +110,34 @@ describe('FamilyMembers widget', () => {
     expect(document.querySelector('.a2me-avatar img')).toBeNull();
     expect(document.querySelector('.a2me-avatar')?.textContent).toBe('SW');
   });
+
+  it('loads a replacement photo URL after an earlier one failed', () => {
+    const member = (url: string) => ({
+      familyMembers: [
+        {
+          personId: 'p1',
+          displayName: 'Sarah Walker',
+          relationshipLabel: 'sister',
+          birthdayMonthDay: null,
+          profilePhotoUrl: url,
+          isManagedAccount: false,
+          isLegacyAccount: false,
+        },
+      ],
+      totalCount: 1,
+    });
+    setToolOutput(member('https://cdn.a2me.app/old.jpg'));
+    render(<FamilyMembers />);
+    act(() => {
+      document.querySelector('.a2me-avatar img')!.dispatchEvent(new Event('error'));
+    });
+    expect(document.querySelector('.a2me-avatar img')).toBeNull();
+    setToolOutput(member('https://cdn.a2me.app/new.jpg'));
+    act(() => {
+      window.dispatchEvent(new CustomEvent('openai:set_globals', { detail: { globals: { toolOutput: member('https://cdn.a2me.app/new.jpg') } } }));
+    });
+    expect(document.querySelector('.a2me-avatar img')?.getAttribute('src')).toBe('https://cdn.a2me.app/new.jpg');
+  });
 });
 
 describe('PersonProfile widget', () => {
