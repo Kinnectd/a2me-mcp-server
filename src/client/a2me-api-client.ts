@@ -245,12 +245,25 @@ function monthDayOf(d: Date): string {
 
 /** Whole days from today until the next occurrence of a recurring MM-DD (today → 0, never ~365).
  * Date-only in UTC so the count is stable and same-day is correct. */
-function daysUntilMonthDay(monthDay: string): number {
-  const now = new Date();
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * UTC midnight of a yearly MM-DD in `year`. A Feb 29 date is celebrated on Feb 28 in
+ * non-leap years (the platform-wide rule, kinnectd-core `RecurringDates`); `Date.UTC`
+ * alone would roll it to Mar 1.
+ */
+function occurrenceInYear(year: number, month: number, day: number): number {
+  const celebratedDay = month === 2 && day === 29 && !isLeapYear(year) ? 28 : day;
+  return Date.UTC(year, month - 1, celebratedDay);
+}
+
+export function daysUntilMonthDay(monthDay: string, now: Date = new Date()): number {
   const today = utcDayStart(now);
   const [month, day] = monthDay.split('-').map(Number);
-  let target = Date.UTC(now.getUTCFullYear(), month - 1, day);
-  if (target < today) target = Date.UTC(now.getUTCFullYear() + 1, month - 1, day);
+  let target = occurrenceInYear(now.getUTCFullYear(), month, day);
+  if (target < today) target = occurrenceInYear(now.getUTCFullYear() + 1, month, day);
   return Math.round((target - today) / MS_PER_DAY);
 }
 
