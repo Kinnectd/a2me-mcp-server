@@ -14,10 +14,10 @@ import { findFamilyMember } from './tools/find-family-member.js';
 import { answerFamilyDateQuestion } from './tools/answer-family-date-question.js';
 import { getMessageContextForPerson } from './tools/get-message-context-for-person.js';
 import { getUpcomingEvents } from './tools/get-upcoming-events.js';
-import { getTripOverview } from './tools/get-trip-overview.js';
+import { getTripOverview, getTripOverviewToolDefinition } from './tools/get-trip-overview.js';
 import { getLifeStory } from './tools/get-life-story.js';
 import { getUnansweredStoryQuestions } from './tools/get-unanswered-story-questions.js';
-import { getPersonWishlist } from './tools/get-person-wishlist.js';
+import { getPersonWishlist, getPersonWishlistToolDefinition } from './tools/get-person-wishlist.js';
 import { searchFamilyMemories } from './tools/search-family-memories.js';
 import { whatsNew } from './tools/whats-new.js';
 import {
@@ -301,8 +301,7 @@ export function createServer(): McpServer {
     'get_trip_overview',
     {
       title: 'Get trip overview',
-      description:
-        "Everything about a family trip in one view: dates, destination, who's coming (with RSVP and pending invites), each person's travel details (flights and lodging — e.g. 'when does Marcia land'), and the itinerary of linked events.",
+      description: getTripOverviewToolDefinition.description,
       inputSchema: {
         tripName: z
           .string()
@@ -359,7 +358,7 @@ export function createServer(): McpServer {
     'get_person_wishlist',
     {
       title: 'Get person wishlist',
-      description: "A family member's wishlist — for gift ideas and birthday/holiday planning.",
+      description: getPersonWishlistToolDefinition.description,
       inputSchema: {
         personName: z.string().min(1).describe('Family member name or relationship (fuzzy)'),
       },

@@ -148,12 +148,60 @@ export interface TripItineraryItem {
   location: string | null;
 }
 
+/** One lodging stay from the trip's "My Travel Plans" (GET /trips/{id}/travel). No street address,
+ * booking link, confirmation code or note is exposed. */
+export interface TripStay {
+  displayName: string;
+  /** Free-text lodging name as the member typed it (e.g. "Slopeside cabin"). */
+  name: string | null;
+  lodgingType: string;
+  status: string | null;
+  checkIn: string | null;
+  checkOut: string | null;
+}
+
+/** One travel leg (flight, train, drive, ...) from GET /trips/{id}/travel. */
+export interface TripTravelLeg {
+  displayName: string;
+  mode: string;
+  status: string;
+  carrier: string | null;
+  serviceNumber: string | null;
+  from: string | null;
+  to: string | null;
+  /** Instants; render in `fromZone` / `toZone` (venue-local), not viewer-local. */
+  departAt: string | null;
+  arriveAt: string | null;
+  fromZone: string | null;
+  toZone: string | null;
+}
+
+/** A shared, RSVP-able trip activity (GET /trips/{id}/activities). */
+export interface TripActivity {
+  title: string;
+  startsAt: string | null;
+  zone: string | null;
+  note: string | null;
+  createdBy: string;
+  going: number;
+  maybe: number;
+  cantGo: number;
+  attendees: { displayName: string; status: string }[];
+}
+
 export interface TripOverview {
-  trip: TripSummary & { description: string | null };
+  trip: TripSummary & { description: string | null; participantCount?: number | null };
   roster: TripRosterEntry[];
   /** Invited-but-not-yet-joined, emails masked for privacy. */
   pendingInvites: { maskedEmail: string; status: string }[];
+  /** Legacy per-person flight/lodging details (GET /trips/{id}/travel-details). */
   travelDetails: TripTravelDetail[];
+  /** Lodging stays added on the trip's travel page, per person. */
+  stays: TripStay[];
+  /** Travel legs added on the trip's travel page, per person. */
+  travelLegs: TripTravelLeg[];
+  /** Shared trip activities (e.g. "Family dinner at the lodge"). */
+  activities: TripActivity[];
   itinerary: TripItineraryItem[];
 }
 
@@ -179,7 +227,11 @@ export interface WishlistSummary {
     name: string;
     note: string | null;
     url: string | null;
+    /** Free text exactly as the member entered it (e.g. "40", "$24.99", "24.99 GBP"); the API has no
+     * separate currency field, so an unmarked number has no known currency. */
     priceEstimate: string | null;
+    /** The member marked this "Most wanted" (API priority >= 4). */
+    mostWanted: boolean;
     /** Givers only ("nothing left to get"). Never present when the list is the viewer's own. */
     isPurchased?: boolean;
   }[];

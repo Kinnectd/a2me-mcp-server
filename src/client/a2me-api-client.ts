@@ -109,6 +109,44 @@ interface ApiTripDTO {
   status: string;
   locationName: string | null;
   myRole: string | null;
+  participantCount?: number | null;
+}
+
+/** GET /trips/{id}/travel (TripItineraryDTO). Street addresses/urls/notes are deliberately not read. */
+interface ApiTripItineraryDTO {
+  member: ApiTripMemberDTO;
+  segments: {
+    mode: string;
+    status: string;
+    carrier: string | null;
+    serviceNumber: string | null;
+    fromPlace: string | null;
+    fromZone: string | null;
+    toPlace: string | null;
+    toZone: string | null;
+    departAt: string | null;
+    arriveAt: string | null;
+  }[];
+  stays: {
+    lodgingType: string;
+    status: string | null;
+    name: string | null;
+    checkIn: string | null;
+    checkOut: string | null;
+  }[];
+}
+
+/** GET /trips/{id}/activities (TripActivityDTO). */
+interface ApiTripActivityDTO {
+  title: string;
+  startsAt: string | null;
+  zone: string | null;
+  note: string | null;
+  createdBy: ApiTripMemberDTO;
+  goingCount: number;
+  maybeCount: number;
+  cantCount: number;
+  attendees?: { member: ApiTripMemberDTO; status: string }[];
 }
 
 interface ApiTripRosterDTO {
@@ -189,6 +227,8 @@ export interface ApiWishlistDetailDTO {
     description: string | null;
     url: string | null;
     priceEstimate: string | null;
+    /** 0-5; the web app's "Most wanted" checkbox saves 5 and treats >= 4 as most wanted. */
+    priority?: number;
     isPurchased?: boolean;
     remainingQuantity?: number;
     notes: string | null;
@@ -210,6 +250,7 @@ export function toWishlistItems(
     note: i.description ?? i.notes,
     url: i.url,
     priceEstimate: i.priceEstimate,
+    mostWanted: (i.priority ?? 0) >= 4,
     ...(showClaimState ? { isPurchased: i.isPurchased === true || i.remainingQuantity === 0 } : {}),
   }));
 }
@@ -297,6 +338,39 @@ function maskEmail(email: string): string {
   if (!domain) return '***';
   const tld = domain.includes('.') ? domain.slice(domain.lastIndexOf('.')) : '';
   return `${local.slice(0, 1)}***@***${tld}`;
+}
+
+const STREET_SUFFIX =
+  '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy|terrace|ter|terr|square|sq|alley|row|rue|calle|via|strasse|straße|str)';
+/** "123 Main St" (number first) or "Hauptstraße 12" (name, suffix, number). */
+const STREET_ADDRESS = new RegExp(
+  `\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?|\\b(?:[\\p{L}'-]*stra(?:ß|ss)e|[\\p{L}'.-]+\\s+${STREET_SUFFIX})\\.?\\s+\\d+[a-z]?\\b`,
+  'iu',
+);
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
+
+/** Privacy: places are free text. When one looks like a street address (or has several
+ * comma-separated parts and a digit), drop the parts that contain digits or a street and keep what
+ * remains (city/state); null when nothing is left. Airport codes and plain names pass unchanged. */
+export function redactPlace(place: string | null): string | null {
+  if (!place) return place;
+  const hasStreet = STREET_ADDRESS.test(place);
+  if (!hasStreet && !(place.includes(',') && /\d/.test(place))) return place;
+  const rest = place
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p && !/\d/.test(p.replace(/\b[A-Z]{2}\b/g, '')) && !STREET_ADDRESS.test(p));
+  return rest.length > 0 ? rest.join(', ') : null;
+}
+
+/** Privacy: scrub emails, phone numbers and street addresses out of free-text notes. */
+export function redactText(text: string | null): string | null {
+  if (!text) return text;
+  return text
+    .replace(EMAIL, '[redacted]')
+    .replace(PHONE, '[redacted]')
+    .replace(new RegExp(STREET_ADDRESS.source, 'giu'), '[redacted]');
 }
 
 function tripMemberName(m: ApiTripMemberDTO): string {
@@ -757,10 +831,12 @@ export class A2MeApiClient {
     }
     const trip = await this.getOptional<ApiTripDTO>(`/trips/${tripId}`, { forbiddenAsNull: false });
     if (!trip) return null;
-    const [roster, travel, events] = await Promise.all([
+    const [roster, travel, events, itineraries, activities] = await Promise.all([
       this.getOptional<ApiTripRosterDTO>(`/trips/${tripId}/roster`),
       this.getOptional<ApiTripTravelDetailDTO[]>(`/trips/${tripId}/travel-details`),
       this.getOptional<ApiEventDTO[]>(`/trips/${tripId}/events`),
+      this.getOptional<ApiTripItineraryDTO[]>(`/trips/${tripId}/travel`),
+      this.getOptional<ApiTripActivityDTO[]>(`/trips/${tripId}/activities`),
     ]);
 
     const toLeg = (
@@ -785,6 +861,7 @@ export class A2MeApiClient {
         endDate: trip.endDate,
         status: trip.status,
         myRole: trip.myRole,
+        participantCount: trip.participantCount ?? null,
       },
       roster: (roster?.participants ?? []).map((p) => ({
         displayName: tripMemberName(p.member),
@@ -816,6 +893,47 @@ export class A2MeApiClient {
         lodging: d.lodgingName,
         notes: d.notes,
       })),
+      stays: (itineraries ?? []).flatMap((it) =>
+        (it.stays ?? []).map((st) => ({
+          displayName: tripMemberName(it.member),
+          name: redactPlace(st.name),
+          lodgingType: st.lodgingType,
+          status: st.status,
+          checkIn: st.checkIn,
+          checkOut: st.checkOut,
+        })),
+      ),
+      travelLegs: (itineraries ?? []).flatMap((it) =>
+        (it.segments ?? []).map((sg) => ({
+          displayName: tripMemberName(it.member),
+          mode: sg.mode,
+          status: sg.status,
+          carrier: sg.carrier,
+          serviceNumber: sg.serviceNumber,
+          from: redactPlace(sg.fromPlace),
+          to: redactPlace(sg.toPlace),
+          departAt: sg.departAt,
+          arriveAt: sg.arriveAt,
+          fromZone: sg.fromZone,
+          toZone: sg.toZone,
+        })),
+      ),
+      activities: (activities ?? [])
+        .map((a) => ({
+          title: a.title,
+          startsAt: a.startsAt,
+          zone: a.zone,
+          note: redactText(a.note),
+          createdBy: tripMemberName(a.createdBy),
+          going: a.goingCount,
+          maybe: a.maybeCount,
+          cantGo: a.cantCount,
+          attendees: (a.attendees ?? []).map((x) => ({
+            displayName: tripMemberName(x.member),
+            status: x.status,
+          })),
+        }))
+        .sort((a, b) => (a.startsAt ?? '\uffff').localeCompare(b.startsAt ?? '\uffff')),
       itinerary: (events ?? [])
         .map((e) => ({
           title: e.title,
