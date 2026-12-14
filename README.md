@@ -34,7 +34,8 @@ It runs on **stdio** by default (for local MCP clients) and supports a remote **
 | `get_relationship_between_people` | How two family members are related                                  |
 | `get_birthday_card_context`       | Context for writing a birthday card (memories, interests, tone)     |
 | `find_family_member`              | Fuzzy search by name or relationship ("mom", "my grandmother")      |
-| `answer_family_date_question`     | Natural language date questions ("When is mom's birthday?")         |
+| `answer_family_date_question`     | Natural language date questions ("When is mom's birthday?"); couple questions (married, together) route to `get_relationship_dates` |
+| `get_relationship_dates`          | Together since, engaged, married and ended dates for a person or couple, only dates on record, at the precision entered |
 | `get_message_context_for_person`  | Context for writing a message with suggestions                      |
 | `get_upcoming_events`             | Upcoming events with the user's RSVP status and RSVP counts         |
 | `get_trip_overview`               | A trip's dates, roster, travel details (flights/lodging), itinerary |

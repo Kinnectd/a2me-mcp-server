@@ -19,6 +19,7 @@ import { getLifeStory } from './tools/get-life-story.js';
 import { getUnansweredStoryQuestions } from './tools/get-unanswered-story-questions.js';
 import { getPersonWishlist, getPersonWishlistToolDefinition } from './tools/get-person-wishlist.js';
 import { searchFamilyMemories } from './tools/search-family-memories.js';
+import { getRelationshipDates } from './tools/get-relationship-dates.js';
 import { whatsNew } from './tools/whats-new.js';
 import {
   WIDGETS,
@@ -252,6 +253,25 @@ export function createServer(): McpServer {
     },
     async (input) =>
       handle('date answer', () => answerFamilyDateQuestion({ question: input.question })),
+  );
+
+  // Relationship dates (kinnectd-strategy#372): marriage, together-since, engagement, how long.
+  server.registerTool(
+    'get_relationship_dates',
+    {
+      title: 'Get relationship dates',
+      description:
+        'Relationship dates for a family member or a couple (together since, engaged, married, ended, how long) using only dates on record. Answers "when did my parents get married?" and "how long have X and Y been together?".',
+      inputSchema: {
+        personName: z.string().min(1).describe('A family member, e.g. "mom" or "Sarah"'),
+        otherPersonName: z.string().min(1).optional().describe('Optional partner, to ask about one couple'),
+      },
+      annotations: { title: 'Get relationship dates', ...readOnlyExternal },
+    },
+    async (input) =>
+      handle('relationship dates', () =>
+        getRelationshipDates({ personName: input.personName, otherPersonName: input.otherPersonName }),
+      ),
   );
 
   // Tool 9: Get message context for person
