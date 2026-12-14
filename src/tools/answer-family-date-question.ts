@@ -269,6 +269,14 @@ export async function answerFamilyDateQuestion(
       'where',
       'why',
       'which',
+      'married',
+      'marry',
+      'marriage',
+      'engaged',
+      'engagement',
+      'wedding',
+      'dating',
+      'together',
     ]);
     if (ids.length < 2 && afterAnd && !NOT_A_NAME.has(afterAnd) && ids.length > 0) {
       return say(

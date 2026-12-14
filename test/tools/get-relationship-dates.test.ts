@@ -85,6 +85,13 @@ describe('get_relationship_dates', () => {
     expect(out.message).toContain('Zelda'.toLowerCase());
   });
 
+  it('lets "engaged and married" milestones through to the lookup', async () => {
+    const out = parse(
+      await answerFamilyDateQuestion({ question: 'When did mom get engaged and married?' }),
+    );
+    expect(out.relationships).toBeDefined();
+  });
+
   it('a year-only date shows only the year and never a day', async () => {
     const out = parse(await getRelationshipDates({ personName: 'Sarah' }));
     const rel = out.relationships[0];
