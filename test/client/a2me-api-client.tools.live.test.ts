@@ -388,3 +388,80 @@ describe('A2MeApiClient quiet placeholders (live path)', () => {
     expect(dates.map((d) => d.relatedPersonIds[0]).sort()).toEqual(['p1', 'q1']);
   });
 });
+
+describe('A2MeApiClient.getPartnerships (live path)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('A2ME_USE_MOCK', 'false');
+    vi.stubEnv('A2ME_API_URL', 'http://test.local/api');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const partner = {
+    id: 'p2',
+    username: 'rwalker',
+    fullName: 'Robert Walker',
+    preferredName: null,
+    deathDate: null,
+    memorializedAt: null,
+    email: 'secret@example.com',
+    phoneNumber: '555-0100',
+  };
+  const client = async () => {
+    const { A2MeApiClient } = await import('../../src/client/a2me-api-client.js');
+    return new A2MeApiClient('http://test.local/api', 'tok');
+  };
+
+  it('keeps date precision, missing dates, and never copies contact fields', async () => {
+    routeFetch([
+      [
+        /\/users\/partners/,
+        () => [
+          {
+            partner,
+            partnerType: 'MARRIED',
+            marriedStartedAt: '2015-01-01T00:00:00Z',
+            marriedPrecision: 'YEAR',
+            datingStartedAt: '2012-06-01',
+            datingPrecision: 'MONTH',
+          },
+        ],
+      ],
+    ]);
+    const [p] = await (await client()).getPartnerships('p1');
+    expect(p.married).toEqual({ date: '2015-01-01', precision: 'YEAR' });
+    expect(p.dating).toEqual({ date: '2012-06-01', precision: 'MONTH' });
+    expect(p.engaged).toBeNull();
+    expect(p.endedOn).toBeNull();
+    expect(JSON.stringify(p)).not.toContain('secret@example.com');
+    expect(JSON.stringify(p)).not.toContain('555-0100');
+  });
+
+  it('treats the legacy endedAt and a DIVORCED type as ended', async () => {
+    routeFetch([
+      [
+        /\/users\/partners/,
+        () => [
+          { partner, partnerType: 'DATING', endedAt: '2020-03-04T00:00:00Z' },
+          { partner: { ...partner, id: 'p3' }, partnerType: 'DIVORCED' },
+        ],
+      ],
+    ]);
+    const rows = await (await client()).getPartnerships('p1');
+    expect(rows.map((r) => r.ended)).toEqual([true, true]);
+  });
+
+  it('returns no partnerships on a 403 or 404', async () => {
+    for (const status of [403, 404]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ message: 'no' }), { status })),
+      );
+      expect(await (await client()).getPartnerships('p1')).toEqual([]);
+    }
+  });
+});

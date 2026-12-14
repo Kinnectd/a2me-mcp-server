@@ -202,8 +202,12 @@ export async function answerFamilyDateQuestion(
   // Couple questions (married, wedding, engaged, how long together) are answered from the relationship dates
   // on record (kinnectd-strategy#372), not from the upcoming-dates list. "Together" alone is not enough
   // ("birthdays so we can celebrate together"), and birthday questions are never couple questions.
+  // Upcoming-list requests ("what wedding anniversaries are coming up", events, time windows) stay on the
+  // upcoming-dates path.
   const asksCoupleDates =
-    !/\bbirthdays?\b/.test(question) &&
+    !/\b(birthdays?|events?|anniversar\w*|coming up|upcoming|this (week|month)|next (week|month))\b/.test(
+      question,
+    ) &&
     (/\b(married|marry|marriage|wedding|engaged|engagement|dating)\b/.test(question) ||
       (/\btogether\b/.test(question) &&
         /\b(how long|since when|when did|been together)\b/.test(question)));
@@ -233,6 +237,42 @@ export async function answerFamilyDateQuestion(
     if (ids.length === 0) {
       return say(
         'Tell me whose relationship you mean (for example "when did mom and dad get married?").',
+      );
+    }
+    // "mom and Alice" where Alice is not in the roster: an explicit second party that did not resolve must
+    // not fall back to mom's other relationships.
+    const afterAnd = /\band\s+(?:my\s+)?([\p{L}\p{M}'’-]+)/u.exec(question)?.[1];
+    const NOT_A_NAME = new Set([
+      'get',
+      'got',
+      'when',
+      'how',
+      'were',
+      'are',
+      'was',
+      'did',
+      'do',
+      'the',
+      'i',
+      'we',
+      'they',
+      'he',
+      'she',
+      'what',
+      'who',
+      'is',
+      'have',
+      'has',
+      'been',
+      'if',
+      'then',
+      'where',
+      'why',
+      'which',
+    ]);
+    if (ids.length < 2 && afterAnd && !NOT_A_NAME.has(afterAnd) && ids.length > 0) {
+      return say(
+        `I could not match "${afterAnd}" to someone in your family, so I can't look up that couple. Check the name or ask about one person.`,
       );
     }
     if (ids.length > 2) {

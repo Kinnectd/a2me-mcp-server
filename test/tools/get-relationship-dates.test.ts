@@ -66,6 +66,25 @@ describe('get_relationship_dates', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('keeps upcoming-list wedding questions on the upcoming-dates path', async () => {
+    for (const q of [
+      'What wedding events are coming up next month?',
+      'What wedding anniversaries are coming up?',
+    ]) {
+      const out = parse(await answerFamilyDateQuestion({ question: q }));
+      expect(out.matchedDates).toBeDefined();
+      expect(out.message).toBeUndefined();
+    }
+  });
+
+  it('does not answer for mom alone when the explicit second person is not in the family', async () => {
+    const out = parse(
+      await answerFamilyDateQuestion({ question: 'When did mom and Zelda get married?' }),
+    );
+    expect(out.relationships).toBeUndefined();
+    expect(out.message).toContain('Zelda'.toLowerCase());
+  });
+
   it('a year-only date shows only the year and never a day', async () => {
     const out = parse(await getRelationshipDates({ personName: 'Sarah' }));
     const rel = out.relationships[0];
