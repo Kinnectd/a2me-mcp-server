@@ -1,3 +1,4 @@
+import { currentTimeZone, todayIsoInZone } from '../timezone.js';
 import { z } from 'zod';
 import { ApiHttpError, NO_ACCOUNT_CODE } from '../client/a2me-api-client.js';
 import { requireAuth } from '../auth/auth-context.js';
@@ -10,8 +11,8 @@ export const getTripOverviewSchema = z.object({
 });
 
 /** A trip is still relevant until its last day has passed. */
-function isUpcoming(trip: TripSummary): boolean {
-  return trip.endDate >= new Date().toISOString().slice(0, 10);
+export function isUpcoming(trip: TripSummary, tz?: string, now: Date = new Date()): boolean {
+  return trip.endDate >= todayIsoInZone(tz, now);
 }
 
 function messageResult(message: string, tripNames: string[] = []) {
@@ -26,53 +27,53 @@ export async function getTripOverview(input: z.infer<typeof getTripOverviewSchem
   requireAuth();
   const client = new A2MeApiClient(config.a2meApiUrl, config.a2meAuthToken);
   try {
-  const trips = await client.getMyTrips();
+    const trips = await client.getMyTrips();
 
-  let selected: TripSummary | undefined;
-  if (input.tripName) {
-    const needle = input.tripName.trim().toLowerCase();
-    const matches = trips.filter((t) => t.title.toLowerCase().includes(needle));
-    if (matches.length === 0) {
-      return messageResult(
-        `No trip found matching "${input.tripName}".`,
-        trips.map((t) => t.title),
-      );
+    let selected: TripSummary | undefined;
+    if (input.tripName) {
+      const needle = input.tripName.trim().toLowerCase();
+      const matches = trips.filter((t) => t.title.toLowerCase().includes(needle));
+      if (matches.length === 0) {
+        return messageResult(
+          `No trip found matching "${input.tripName}".`,
+          trips.map((t) => t.title),
+        );
+      }
+      if (matches.length > 1) {
+        return messageResult(
+          `Multiple trips match "${input.tripName}" — which one do you mean?`,
+          matches.map((t) => t.title),
+        );
+      }
+      selected = matches[0];
+    } else {
+      const upcoming = trips.filter((t) => isUpcoming(t, currentTimeZone()));
+      if (upcoming.length === 0) {
+        return messageResult('No upcoming trips found.');
+      }
+      if (upcoming.length > 1) {
+        return messageResult(
+          'You have several upcoming trips — which one do you mean?',
+          upcoming.map((t) => t.title),
+        );
+      }
+      selected = upcoming[0];
     }
-    if (matches.length > 1) {
-      return messageResult(
-        `Multiple trips match "${input.tripName}" — which one do you mean?`,
-        matches.map((t) => t.title),
-      );
-    }
-    selected = matches[0];
-  } else {
-    const upcoming = trips.filter(isUpcoming);
-    if (upcoming.length === 0) {
-      return messageResult('No upcoming trips found.');
-    }
-    if (upcoming.length > 1) {
-      return messageResult(
-        'You have several upcoming trips — which one do you mean?',
-        upcoming.map((t) => t.title),
-      );
-    }
-    selected = upcoming[0];
-  }
 
-  const overview = await client.getTripOverview(selected.tripId);
-  if (!overview) {
-    return messageResult(`Couldn't load the trip "${selected.title}".`);
-  }
+    const overview = await client.getTripOverview(selected.tripId);
+    if (!overview) {
+      return messageResult(`Couldn't load the trip "${selected.title}".`);
+    }
 
-  return {
-    structuredContent: overview as unknown as Record<string, unknown>,
-    content: [
-      {
-        type: 'text' as const,
-        text: JSON.stringify(overview, null, 2),
-      },
-    ],
-  };
+    return {
+      structuredContent: overview as unknown as Record<string, unknown>,
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(overview, null, 2),
+        },
+      ],
+    };
   } catch (err) {
     if (err instanceof ApiHttpError && err.status === 403 && err.code !== NO_ACCOUNT_CODE) {
       return {
@@ -91,11 +92,10 @@ export async function getTripOverview(input: z.infer<typeof getTripOverviewSchem
   }
 }
 
-
 export const getTripOverviewToolDefinition = {
   name: 'get_trip_overview',
   description:
-    "Everything about a family trip in one view: dates, destination, who's coming (with RSVP and pending invites), each person's travel details (flights and lodging — e.g. 'when does Marcia land'), and the itinerary of linked events. Omit tripName to use the single upcoming trip.",
+    "Everything about a family trip in one view: dates, destination, who's coming (with RSVP and pending invites), each person's travel plans from the trip's travel page (legs such as flights, and booked lodging stays with dates), shared trip activities (title, time, notes, who is going), legacy flight/lodging details, and the itinerary of linked events. Street addresses, booking links and confirmation codes are never included. The roster lists everyone the A2Me API has on the trip with their RSVP (INVITED = awaiting reply). Omit tripName to use the single upcoming trip.",
   inputSchema: {
     type: 'object' as const,
     properties: {

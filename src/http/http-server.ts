@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createServer } from '../server.js';
 import { config } from '../config.js';
 import { requestContext } from '../request-context.js';
+import { timeZoneFromMeta } from '../timezone.js';
 import { createTokenVerifier, type TokenVerifier } from '../auth/token-verifier.js';
 import {
   buildProtectedResourceMetadata,
@@ -129,15 +130,20 @@ export function createHttpApp(verifier: TokenVerifier = createTokenVerifier()): 
     //   share endpoints). Only set for tools/call (not initialize / tools/list).
     // - client: the calling assistant. Stateless transport doesn't carry MCP clientInfo onto tool
     //   calls, so use the request User-Agent (the per-request client signal).
-    const body = req.body as { method?: string; params?: { name?: string } } | undefined;
+    const body = req.body as
+      { method?: string; params?: { name?: string; _meta?: unknown } } | undefined;
     const mcpTool =
       body?.method === 'tools/call' ? sanitizeForwardedHeader(body.params?.name, 128) : undefined;
     const mcpClient = sanitizeForwardedHeader(req.get('user-agent'), 256);
+    // Member's timezone (ChatGPT sends `_meta['openai/userLocation'].timezone`), so dates and
+    // "today" are computed on the member's calendar rather than UTC.
+    const timeZone =
+      body?.method === 'tools/call' ? timeZoneFromMeta(body.params?._meta) : undefined;
     // Run the whole request inside the user's context (and await it) so AsyncLocalStorage stays
     // active through transport.handleRequest and the tool handlers. The previous
     // `run(() => next())` exited the context the moment next() returned — before any async tool
     // work ran — so the API client saw an empty store and fell back to the static dev token.
-    await requestContext.run({ a2meToken, mcpTool, mcpClient }, async () => {
+    await requestContext.run({ a2meToken, mcpTool, mcpClient, timeZone }, async () => {
       // Stateless mode: a fresh server + transport per request avoids cross-client state leakage.
       const server = createServer();
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

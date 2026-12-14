@@ -74,7 +74,7 @@ export async function getPersonWishlist(input: z.infer<typeof getPersonWishlistS
 export const getPersonWishlistToolDefinition = {
   name: 'get_person_wishlist',
   description:
-    "A family member's wishlist — for gift ideas and birthday/holiday planning. Items include notes, links, and price estimates when the person shared them.",
+    "A family member's wishlist — for gift ideas and birthday/holiday planning. Items include notes, links, and price estimates when the person shared them. mostWanted: true marks items the person flagged \"Most wanted\" (lead with those). priceEstimate is free text as entered; the API has no currency field, so a bare number has no known currency.",
   inputSchema: {
     type: 'object' as const,
     properties: {

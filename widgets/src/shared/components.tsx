@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 /** Simplified A2Me DNA-helix mark, white on the brand black tile. */
 export function HelixMark() {
@@ -53,9 +53,17 @@ function initials(name: string): string {
 }
 
 export function Avatar({ name, photoUrl }: { name: string; photoUrl?: string | null }) {
+  // Fall back to initials when the photo fails to load (expired link, or an origin the
+  // host's sandbox blocks) instead of showing a broken image.
+  // Track the URL that failed, not a boolean, so a replacement photo URL still loads.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
     <span className="a2me-avatar" aria-hidden>
-      {photoUrl ? <img src={photoUrl} alt="" loading="lazy" /> : initials(name)}
+      {photoUrl && photoUrl !== failedUrl ? (
+        <img src={photoUrl} alt="" loading="lazy" onError={() => setFailedUrl(photoUrl)} />
+      ) : (
+        initials(name)
+      )}
     </span>
   );
 }

@@ -14,6 +14,8 @@ export interface RequestContext {
   /** The calling assistant, forwarded as `X-MCP-Client` (the "via Claude" detail). From the request
    * `User-Agent`: in stateless transport the MCP `clientInfo` isn't available on tool calls. */
   mcpClient?: string;
+  /** The member's IANA timezone (e.g. America/Chicago) from the tool call `_meta`; absent = UTC. */
+  timeZone?: string;
 }
 
 export const requestContext = new AsyncLocalStorage<RequestContext>();

@@ -35,6 +35,7 @@ import {
 } from '../mock/mock-family-data.js';
 import { config } from '../config.js';
 import { requestContext } from '../request-context.js';
+import { currentTimeZone, ymdInZone } from '../timezone.js';
 
 // --- Subset of the kinnectd-api response shapes we consume (see ROADMAP.md tool→endpoint map). ---
 // Only the fields the tools actually use are declared; everything sensitive (email, phoneNumber,
@@ -135,6 +136,44 @@ interface ApiTripDTO {
   status: string;
   locationName: string | null;
   myRole: string | null;
+  participantCount?: number | null;
+}
+
+/** GET /trips/{id}/travel (TripItineraryDTO). Street addresses/urls/notes are deliberately not read. */
+interface ApiTripItineraryDTO {
+  member: ApiTripMemberDTO;
+  segments: {
+    mode: string;
+    status: string;
+    carrier: string | null;
+    serviceNumber: string | null;
+    fromPlace: string | null;
+    fromZone: string | null;
+    toPlace: string | null;
+    toZone: string | null;
+    departAt: string | null;
+    arriveAt: string | null;
+  }[];
+  stays: {
+    lodgingType: string;
+    status: string | null;
+    name: string | null;
+    checkIn: string | null;
+    checkOut: string | null;
+  }[];
+}
+
+/** GET /trips/{id}/activities (TripActivityDTO). */
+interface ApiTripActivityDTO {
+  title: string;
+  startsAt: string | null;
+  zone: string | null;
+  note: string | null;
+  createdBy: ApiTripMemberDTO;
+  goingCount: number;
+  maybeCount: number;
+  cantCount: number;
+  attendees?: { member: ApiTripMemberDTO; status: string }[];
 }
 
 interface ApiTripRosterDTO {
@@ -215,6 +254,8 @@ export interface ApiWishlistDetailDTO {
     description: string | null;
     url: string | null;
     priceEstimate: string | null;
+    /** 0-5; the web app's "Most wanted" checkbox saves 5 and treats >= 4 as most wanted. */
+    priority?: number;
     isPurchased?: boolean;
     remainingQuantity?: number;
     notes: string | null;
@@ -236,6 +277,7 @@ export function toWishlistItems(
     note: i.description ?? i.notes,
     url: i.url,
     priceEstimate: i.priceEstimate,
+    mostWanted: (i.priority ?? 0) >= 4,
     ...(showClaimState ? { isPurchased: i.isPurchased === true || i.remainingQuantity === 0 } : {}),
   }));
 }
@@ -258,31 +300,45 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** UTC midnight (epoch ms) of a date — strips time-of-day so day math is stable across timezones. */
-function utcDayStart(d: Date): number {
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
 /** Privacy: render a date as month-day only (never the year). UTC so an ISO instant near midnight
  * doesn't shift a day with the server's local offset. */
-function monthDayOf(d: Date): string {
-  return `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+function monthDayOf(d: Date, tz?: string): string {
+  const { month, day } = ymdInZone(d, tz);
+  return `${pad2(month)}-${pad2(day)}`;
 }
 
 /** Whole days from today until the next occurrence of a recurring MM-DD (today → 0, never ~365).
  * Date-only in UTC so the count is stable and same-day is correct. */
-function daysUntilMonthDay(monthDay: string): number {
-  const now = new Date();
-  const today = utcDayStart(now);
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * UTC midnight of a yearly MM-DD in `year`. A Feb 29 date is celebrated on Feb 28 in
+ * non-leap years (the platform-wide rule, kinnectd-core `RecurringDates`); `Date.UTC`
+ * alone would roll it to Mar 1.
+ */
+function occurrenceInYear(year: number, month: number, day: number): number {
+  const celebratedDay = month === 2 && day === 29 && !isLeapYear(year) ? 28 : day;
+  return Date.UTC(year, month - 1, celebratedDay);
+}
+
+export function daysUntilMonthDay(monthDay: string, now: Date = new Date(), tz?: string): number {
+  const t = ymdInZone(now, tz);
+  const today = Date.UTC(t.year, t.month - 1, t.day);
   const [month, day] = monthDay.split('-').map(Number);
-  let target = Date.UTC(now.getUTCFullYear(), month - 1, day);
-  if (target < today) target = Date.UTC(now.getUTCFullYear() + 1, month - 1, day);
+  let target = occurrenceInYear(t.year, month, day);
+  if (target < today) target = occurrenceInYear(t.year + 1, month, day);
   return Math.round((target - today) / MS_PER_DAY);
 }
 
 /** Whole days from today (UTC date-only) until a concrete date — later-today → 0, not 1. */
-function daysUntilDate(target: Date): number {
-  return Math.round((utcDayStart(target) - utcDayStart(new Date())) / MS_PER_DAY);
+export function daysUntilDate(target: Date, tz?: string, now: Date = new Date()): number {
+  const a = ymdInZone(target, tz);
+  const b = ymdInZone(now, tz);
+  return Math.round(
+    (Date.UTC(a.year, a.month - 1, a.day) - Date.UTC(b.year, b.month - 1, b.day)) / MS_PER_DAY,
+  );
 }
 
 function displayNameOf(u: ApiUserDTO): string {
@@ -310,6 +366,39 @@ function maskEmail(email: string): string {
   if (!domain) return '***';
   const tld = domain.includes('.') ? domain.slice(domain.lastIndexOf('.')) : '';
   return `${local.slice(0, 1)}***@***${tld}`;
+}
+
+const STREET_SUFFIX =
+  '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|way|place|pl|highway|hwy|circle|cir|trail|trl|parkway|pkwy|terrace|ter|terr|square|sq|alley|row|rue|calle|via|strasse|straße|str)';
+/** "123 Main St" (number first) or "Hauptstraße 12" (name, suffix, number). */
+const STREET_ADDRESS = new RegExp(
+  `\\b\\d+[a-z]?\\s+(?:[\\w.'#-]+\\s+){0,4}?${STREET_SUFFIX}\\b\\.?|\\b(?:[\\p{L}'-]*stra(?:ß|ss)e|[\\p{L}'.-]+\\s+${STREET_SUFFIX})\\.?\\s+\\d+[a-z]?\\b`,
+  'iu',
+);
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
+
+/** Privacy: places are free text. When one looks like a street address (or has several
+ * comma-separated parts and a digit), drop the parts that contain digits or a street and keep what
+ * remains (city/state); null when nothing is left. Airport codes and plain names pass unchanged. */
+export function redactPlace(place: string | null): string | null {
+  if (!place) return place;
+  const hasStreet = STREET_ADDRESS.test(place);
+  if (!hasStreet && !(place.includes(',') && /\d/.test(place))) return place;
+  const rest = place
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p && !/\d/.test(p.replace(/\b[A-Z]{2}\b/g, '')) && !STREET_ADDRESS.test(p));
+  return rest.length > 0 ? rest.join(', ') : null;
+}
+
+/** Privacy: scrub emails, phone numbers and street addresses out of free-text notes. */
+export function redactText(text: string | null): string | null {
+  if (!text) return text;
+  return text
+    .replace(EMAIL, '[redacted]')
+    .replace(PHONE, '[redacted]')
+    .replace(new RegExp(STREET_ADDRESS.source, 'giu'), '[redacted]');
 }
 
 function tripMemberName(m: ApiTripMemberDTO): string {
@@ -549,10 +638,22 @@ export class A2MeApiClient {
 
   async getUpcomingDates(userId: string, daysAhead: number = 30): Promise<FamilyDate[]> {
     if (config.useMock) {
-      return getMockFamilyDates().filter((d) => d.daysUntil <= daysAhead);
+      // Mock birthdays and anniversaries are month-day: count them from the member's today, like
+      // the live path, so mock mode agrees with the zone-aware month filtering. The mock event is
+      // already relative ("in 14 days").
+      const mockTz = currentTimeZone();
+      const now = new Date();
+      return getMockFamilyDates()
+        .map((d) =>
+          d.type === 'event' ? d : { ...d, daysUntil: daysUntilMonthDay(d.date, now, mockTz) },
+        )
+        .filter((d) => d.daysUntil <= daysAhead)
+        .sort((a, b) => a.daysUntil - b.daysUntil);
     }
 
     const dates: FamilyDate[] = [];
+    // Member's timezone for "today" and event dates (undefined = UTC).
+    const tz = currentTimeZone();
 
     // Birthdays derived from the family list (month-day only). Anniversaries aren't exposed by the
     // read-only endpoints, so they're omitted from the live result (vs. the mock).
@@ -566,7 +667,7 @@ export class A2MeApiClient {
         title: `${m.displayName}'s Birthday`,
         relatedPersonIds: [m.personId],
         relationshipLabels: [m.relationshipLabel],
-        daysUntil: daysUntilMonthDay(m.birthdayMonthDay),
+        daysUntil: daysUntilMonthDay(m.birthdayMonthDay, new Date(), tz),
       });
     }
 
@@ -578,12 +679,12 @@ export class A2MeApiClient {
       const guestIds = (e.guests ?? []).map((g) => g.user.id);
       const coHostIds = (e.coHosts ?? []).map((u) => u.id);
       dates.push({
-        date: monthDayOf(start),
+        date: monthDayOf(start, tz),
         type: 'event',
         title: e.title,
         relatedPersonIds: [...new Set([e.owner.id, ...coHostIds, ...guestIds])],
         relationshipLabels: [],
-        daysUntil: daysUntilDate(start),
+        daysUntil: daysUntilDate(start, tz),
       });
     }
 
@@ -720,14 +821,20 @@ export class A2MeApiClient {
    * 403 is null only when `forbiddenAsNull` (sub-resources where partial data is fine);
    * primary lookups pass false so a permission denial surfaces as ApiHttpError instead of
    * masquerading as empty data (e.g. "wishlist is empty" when the server actually said no). */
-  private async getOptional<T>(path: string, opts: { forbiddenAsNull?: boolean } = {}): Promise<T | null> {
+  private async getOptional<T>(
+    path: string,
+    opts: { forbiddenAsNull?: boolean } = {},
+  ): Promise<T | null> {
     const { forbiddenAsNull = true } = opts;
     try {
       return await this.get<T>(path);
     } catch (err) {
       // "No A2Me account for this sign-in" is not an absence of data: always surface it.
       if (err instanceof ApiHttpError && err.code === NO_ACCOUNT_CODE) throw err;
-      if (err instanceof ApiHttpError && (err.status === 404 || (forbiddenAsNull && err.status === 403))) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 404 || (forbiddenAsNull && err.status === 403))
+      ) {
         return null;
       }
       throw err;
@@ -795,10 +902,12 @@ export class A2MeApiClient {
     }
     const trip = await this.getOptional<ApiTripDTO>(`/trips/${tripId}`, { forbiddenAsNull: false });
     if (!trip) return null;
-    const [roster, travel, events] = await Promise.all([
+    const [roster, travel, events, itineraries, activities] = await Promise.all([
       this.getOptional<ApiTripRosterDTO>(`/trips/${tripId}/roster`),
       this.getOptional<ApiTripTravelDetailDTO[]>(`/trips/${tripId}/travel-details`),
       this.getOptional<ApiEventDTO[]>(`/trips/${tripId}/events`),
+      this.getOptional<ApiTripItineraryDTO[]>(`/trips/${tripId}/travel`),
+      this.getOptional<ApiTripActivityDTO[]>(`/trips/${tripId}/activities`),
     ]);
 
     const toLeg = (
@@ -823,6 +932,7 @@ export class A2MeApiClient {
         endDate: trip.endDate,
         status: trip.status,
         myRole: trip.myRole,
+        participantCount: trip.participantCount ?? null,
       },
       roster: (roster?.participants ?? []).map((p) => ({
         displayName: tripMemberName(p.member),
@@ -854,6 +964,47 @@ export class A2MeApiClient {
         lodging: d.lodgingName,
         notes: d.notes,
       })),
+      stays: (itineraries ?? []).flatMap((it) =>
+        (it.stays ?? []).map((st) => ({
+          displayName: tripMemberName(it.member),
+          name: redactPlace(st.name),
+          lodgingType: st.lodgingType,
+          status: st.status,
+          checkIn: st.checkIn,
+          checkOut: st.checkOut,
+        })),
+      ),
+      travelLegs: (itineraries ?? []).flatMap((it) =>
+        (it.segments ?? []).map((sg) => ({
+          displayName: tripMemberName(it.member),
+          mode: sg.mode,
+          status: sg.status,
+          carrier: sg.carrier,
+          serviceNumber: sg.serviceNumber,
+          from: redactPlace(sg.fromPlace),
+          to: redactPlace(sg.toPlace),
+          departAt: sg.departAt,
+          arriveAt: sg.arriveAt,
+          fromZone: sg.fromZone,
+          toZone: sg.toZone,
+        })),
+      ),
+      activities: (activities ?? [])
+        .map((a) => ({
+          title: a.title,
+          startsAt: a.startsAt,
+          zone: a.zone,
+          note: redactText(a.note),
+          createdBy: tripMemberName(a.createdBy),
+          going: a.goingCount,
+          maybe: a.maybeCount,
+          cantGo: a.cantCount,
+          attendees: (a.attendees ?? []).map((x) => ({
+            displayName: tripMemberName(x.member),
+            status: x.status,
+          })),
+        }))
+        .sort((a, b) => (a.startsAt ?? '\uffff').localeCompare(b.startsAt ?? '\uffff')),
       itinerary: (events ?? [])
         .map((e) => ({
           title: e.title,
@@ -876,7 +1027,9 @@ export class A2MeApiClient {
       return { subjectName, kind: 'answers', chapters: [], answers, progressSummary: null };
     }
 
-    const story = await this.getOptional<ApiLifeStoryDTO>(`/story/${personId}/life-story`, { forbiddenAsNull: false });
+    const story = await this.getOptional<ApiLifeStoryDTO>(`/story/${personId}/life-story`, {
+      forbiddenAsNull: false,
+    });
     if (story && story.chapters.length > 0) {
       const p = story.progress;
       return {
@@ -959,9 +1112,15 @@ export class A2MeApiClient {
       const mock = getMockWishlists(personId);
       if (viewerUserId !== personId) return mock;
       // Own lists: never any claim state, mock or live.
-      return mock.map((w) => ({ ...w, items: w.items.map(({ isPurchased: _omit, ...rest }) => rest) }));
+      return mock.map((w) => ({
+        ...w,
+        items: w.items.map(({ isPurchased: _omit, ...rest }) => rest),
+      }));
     }
-    const lists = (await this.getOptional<ApiWishlistDTO[]>(`/wishlists/users/${personId}`, { forbiddenAsNull: false })) ?? [];
+    const lists =
+      (await this.getOptional<ApiWishlistDTO[]>(`/wishlists/users/${personId}`, {
+        forbiddenAsNull: false,
+      })) ?? [];
     const results: WishlistSummary[] = [];
     for (const list of lists.slice(0, 3)) {
       const detail = await this.getOptional<ApiWishlistDetailDTO>(`/wishlists/${list.id}`);
