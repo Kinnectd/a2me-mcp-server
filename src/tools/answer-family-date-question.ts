@@ -189,8 +189,6 @@ export async function answerFamilyDateQuestion(
 ) {
   const auth = requireAuth();
   const client = new A2MeApiClient(config.a2meApiUrl, config.a2meAuthToken);
-  const allDates = await client.getUpcomingDates(auth.userId, 365);
-
   const question = input.question.toLowerCase();
 
   // Every reference in the question is resolved on its own and the results are combined, so
@@ -201,9 +199,23 @@ export async function answerFamilyDateQuestion(
   const { ids: found, unmatched } = resolveQuestionPeople(tokenizeQuestion(question), members);
   const personIds: Set<string> | null = found.size > 0 || unmatched.length > 0 ? found : null;
 
-  // Couple questions (married, together, engaged, wedding) are answered from the relationship dates on
-  // record (kinnectd-strategy#372), not from the upcoming-dates list.
-  if (/\b(married|marry|wedding|together|engaged|engagement|dating)\b/.test(question)) {
+  // Couple questions (married, wedding, engaged, how long together) are answered from the relationship dates
+  // on record (kinnectd-strategy#372), not from the upcoming-dates list. "Together" alone is not enough
+  // ("birthdays so we can celebrate together"), and birthday questions are never couple questions.
+  const asksCoupleDates =
+    !/\bbirthdays?\b/.test(question) &&
+    (/\b(married|marry|marriage|wedding|engaged|engagement|dating)\b/.test(question) ||
+      (/\btogether\b/.test(question) &&
+        /\b(how long|since when|when did|been together)\b/.test(question)));
+  if (asksCoupleDates) {
+    const say = (message: string) => ({
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify({ question: input.question, message }, null, 2),
+        },
+      ],
+    });
     let ids = [...found];
     // "my parents": a parent's partnerships include the other parent.
     if (ids.length === 0 && /\bparents\b/.test(question)) {
@@ -212,10 +224,26 @@ export async function answerFamilyDateQuestion(
       );
       if (parent) ids = [parent.personId];
     }
-    if (ids.length > 0) {
-      return relationshipDatesForPeople(client, auth.userId, ids[0], ids[1]);
+    // A reference that fits nobody must not widen to someone else's relationships.
+    if (unmatched.length > 0) {
+      return say(
+        `No family member matches ${unmatched.map((w) => w.replace(/-/g, ' ')).join(', ')}, so I can't look up their relationship dates.`,
+      );
     }
+    if (ids.length === 0) {
+      return say(
+        'Tell me whose relationship you mean (for example "when did mom and dad get married?").',
+      );
+    }
+    if (ids.length > 2) {
+      return say(
+        'That matches more than two people. Name one couple (for example "mom and dad") and I will look it up.',
+      );
+    }
+    return relationshipDatesForPeople(client, auth.userId, ids[0], ids[1]);
   }
+
+  const allDates = await client.getUpcomingDates(auth.userId, 365);
 
   let relevantDates = personIds
     ? allDates.filter((d) => d.relatedPersonIds.some((id) => personIds!.has(id)))

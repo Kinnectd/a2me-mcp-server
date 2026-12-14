@@ -189,6 +189,13 @@ export async function relationshipDatesForPeople(
   personId: string,
   otherId?: string,
 ) {
+  // requireAuth() returns a placeholder id in live mode; the real viewer is whoever the bearer token is.
+  let viewerId = authUserId;
+  try {
+    viewerId = (await client.getMe()).id || authUserId;
+  } catch {
+    // keep the context id
+  }
   const family = await client.getFamilyMembersDetailed(authUserId);
   const byId = new Map<string, FamilyMemberDetail>(family.map((m) => [m.personId, m]));
   const person = byId.get(personId) ?? (await resolveSelf(client, personId));
@@ -206,7 +213,7 @@ export async function relationshipDatesForPeople(
   const shown = all
     .filter(
       (p) =>
-        p.partnerId === authUserId ||
+        p.partnerId === viewerId ||
         (byId.has(p.partnerId) && !byId.get(p.partnerId)?.isQuietPlaceholder),
     )
     .filter((p) => !otherId || p.partnerId === otherId);

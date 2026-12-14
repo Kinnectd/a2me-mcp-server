@@ -44,6 +44,28 @@ describe('get_relationship_dates', () => {
     expect(out.relationships[0].married).toBe('June 20, 1985');
   });
 
+  it('does not treat "celebrate together" birthday questions as couple questions', async () => {
+    const out = parse(
+      await answerFamilyDateQuestion({
+        question: "When are mom's birthday and dad's birthday so we can celebrate together?",
+      }),
+    );
+    expect(out.relationships).toBeUndefined();
+    expect(out.matchedDates).toBeDefined();
+  });
+
+  it('says so, rather than answering for someone else, when the couple cannot be identified', async () => {
+    const out = parse(await answerFamilyDateQuestion({ question: 'When did I get married?' }));
+    expect(out.relationships).toBeUndefined();
+    expect(out.message).toContain('whose relationship');
+  });
+
+  it('does not need the upcoming-dates endpoint to answer a wedding question', async () => {
+    const spy = vi.spyOn(A2MeApiClient.prototype, 'getUpcomingDates');
+    await answerFamilyDateQuestion({ question: 'When did my parents get married?' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('a year-only date shows only the year and never a day', async () => {
     const out = parse(await getRelationshipDates({ personName: 'Sarah' }));
     const rel = out.relationships[0];
