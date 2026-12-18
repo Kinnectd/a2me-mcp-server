@@ -13,6 +13,8 @@ import type {
   StoryQuestionsResult,
   WishlistSummary,
   FeedPost,
+  PartnershipRecord,
+  PartnershipDate,
 } from '../types/index.js';
 import {
   mockFamilyMembers,
@@ -29,6 +31,7 @@ import {
   getMockStoryProgress,
   getMockWishlists,
   getMockFeedPosts,
+  getMockPartnerships,
 } from '../mock/mock-family-data.js';
 import { config } from '../config.js';
 import { requestContext } from '../request-context.js';
@@ -62,6 +65,29 @@ interface ApiFamilyMember {
    * APIs, which is treated as false.
    */
   quiet?: boolean;
+}
+
+/** Subset of `UserPartnerDTO` (GET /users/partners?userId=, kinnectd-strategy#372). Dates only. */
+interface ApiUserPartnerDTO {
+  partner: ApiUserDTO;
+  partnerType: string;
+  endedAt?: string | null;
+  datingStartedAt?: string | null;
+  engagedAt?: string | null;
+  marriedStartedAt?: string | null;
+  datingPrecision?: PartnershipDate['precision'];
+  engagedPrecision?: PartnershipDate['precision'];
+  marriedPrecision?: PartnershipDate['precision'];
+  relationshipEndedAt?: string | null;
+  relationshipEndedPrecision?: PartnershipDate['precision'];
+  facts?: PartnershipRecord['facts'];
+}
+
+function partnershipDate(
+  date: string | null | undefined,
+  precision: PartnershipDate['precision'] | undefined,
+): PartnershipDate | null {
+  return date ? { date: date.slice(0, 10), precision: precision ?? 'DAY' } : null;
 }
 
 interface ApiGetFamilyResponse {
@@ -582,6 +608,31 @@ export class A2MeApiClient {
       interests: parseInterests(m.user.interests),
       bioSummary: m.user.bio?.trim() || null,
       genderedLabel: m.genderedLabel ?? null,
+      isQuietPlaceholder: m.quiet === true,
+    }));
+  }
+
+  /**
+   * A person's partnerships with the dates on record: `GET /users/partners?userId=`. The api applies the
+   * relationship privacy rules (an ended relationship one person kept private is not returned to
+   * others), so whatever it omits is never reconstructed here. Contact fields are not copied.
+   */
+  async getPartnerships(personId: string): Promise<PartnershipRecord[]> {
+    if (config.useMock) return getMockPartnerships(personId);
+    const rows = await this.getOptional<ApiUserPartnerDTO[]>(
+      `/users/partners?userId=${encodeURIComponent(personId)}`,
+    );
+    return (rows ?? []).map((r) => ({
+      partnerId: r.partner.id,
+      partnerName: displayNameOf(r.partner),
+      partnerDeceased: r.partner.deathDate != null || r.partner.memorializedAt != null,
+      partnerType: r.partnerType,
+      ended: r.partnerType === 'DIVORCED' || r.relationshipEndedAt != null || r.endedAt != null,
+      dating: partnershipDate(r.datingStartedAt, r.datingPrecision),
+      engaged: partnershipDate(r.engagedAt, r.engagedPrecision),
+      married: partnershipDate(r.marriedStartedAt, r.marriedPrecision),
+      endedOn: partnershipDate(r.relationshipEndedAt, r.relationshipEndedPrecision),
+      facts: r.facts ?? null,
     }));
   }
 

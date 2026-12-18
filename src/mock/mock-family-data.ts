@@ -1,4 +1,5 @@
 import type {
+  PartnershipRecord,
   FamilyMember,
   FamilyDate,
   FamilyActivity,
@@ -705,4 +706,66 @@ export function getMockBirthdayCardContext(personId: string): BirthdayCardContex
     suggestedToneOptions: ['warm and heartfelt', 'funny and lighthearted', 'nostalgic'],
     existingContributorCount: member.personId === 'person-003' ? 2 : 0,
   };
+}
+
+/**
+ * Mock partnerships (same shape the live client returns). Linda and Robert (Alex's parents) married on a
+ * full date; Sarah and James have a year-only wedding; Margaret's marriage is on record but she has died.
+ */
+export function getMockPartnerships(personId: string): PartnershipRecord[] {
+  const day = (date: string) => ({ date, precision: 'DAY' as const });
+  const base = {
+    ended: false,
+    dating: null,
+    engaged: null,
+    married: null,
+    endedOn: null,
+    facts: null,
+    partnerDeceased: false,
+    partnerType: 'MARRIED',
+  };
+  const linda = {
+    ...base,
+    partnerId: 'person-002',
+    partnerName: 'Linda Walker',
+    married: day('1985-06-20'),
+    dating: day('1982-09-01'),
+    facts: { togetherYears: 44, marriedYears: 41 },
+  };
+  const robert = {
+    ...base,
+    partnerId: 'person-003',
+    partnerName: 'Robert Walker',
+    married: day('1985-06-20'),
+    dating: day('1982-09-01'),
+    facts: { togetherYears: 44, marriedYears: 41 },
+  };
+  switch (personId) {
+    case 'person-002':
+      return [robert];
+    case 'person-003':
+      return [linda];
+    case 'person-005':
+      return [
+        {
+          ...base,
+          partnerId: 'person-006',
+          partnerName: 'James Chen',
+          married: { date: '2015-01-01', precision: 'YEAR' },
+        },
+      ];
+    case 'person-006':
+      return [
+        {
+          ...base,
+          partnerId: 'person-005',
+          partnerName: 'Sarah Walker',
+          married: { date: '2015-01-01', precision: 'YEAR' },
+        },
+      ];
+    case 'person-007':
+      return [{ ...base, partnerId: 'person-011', partnerName: 'Helen Walker' }];
+    default:
+      return [];
+  }
 }

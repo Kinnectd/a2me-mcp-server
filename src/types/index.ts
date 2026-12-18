@@ -26,6 +26,38 @@ export interface FamilyMemberDetail extends FamilyMember {
   /** Gendered kinship word when gender is on record (else the neutral word). Internal: used only
    * to narrow "grandma"-style lookups, never returned as a fact about the person. */
   genderedLabel?: string | null;
+  /** A quiet placeholder (imported, unclaimed living relative). Never surfaced: no dates, no facts. */
+  isQuietPlaceholder?: boolean;
+}
+
+/** A date on record with the precision the member gave it (a year alone, month and year, or a full day). */
+export interface PartnershipDate {
+  /** ISO yyyy-MM-dd; for YEAR precision the month/day are placeholders and must never be shown. */
+  date: string;
+  precision: 'DAY' | 'MONTH' | 'YEAR';
+}
+
+/** One partnership of a person as kinnectd-api returned it for a viewer (already privacy-filtered). */
+export interface PartnershipRecord {
+  partnerId: string;
+  partnerName: string;
+  partnerDeceased: boolean;
+  partnerType: 'MARRIED' | 'ENGAGED' | 'DATING' | 'DIVORCED' | string;
+  /** DIVORCED, or an end date recorded, or a legacy ended_at. */
+  ended: boolean;
+  dating: PartnershipDate | null;
+  engaged: PartnershipDate | null;
+  married: PartnershipDate | null;
+  /** The recorded end date, only when the API returned one. */
+  endedOn: PartnershipDate | null;
+  facts: {
+    togetherYears?: number | null;
+    marriedYears?: number | null;
+    marriedFromYear?: number | null;
+    marriedToYear?: number | null;
+    marriedDurationYears?: number | null;
+    pastTense?: boolean;
+  } | null;
 }
 
 export interface FamilyDate {
